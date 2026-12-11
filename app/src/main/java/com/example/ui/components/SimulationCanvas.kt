@@ -1,0 +1,288 @@
+package com.example.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.example.simulation.FluidEngine
+import com.example.simulation.MaterialType
+import com.example.simulation.ProbeSample
+import com.example.ui.ToolMode
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+fun SimulationCanvas(
+    bitmap: Bitmap,
+    frameTick: Long,
+    toolMode: ToolMode,
+    brushRadius: Int,
+    selectedMaterial: MaterialType,
+    thermalVision: Boolean,
+    probeSample: ProbeSample?,
+    activePourMl: Int,
+    activePourMaterial: MaterialType?,
+    onStroke: (fromX: Int, fromY: Int, toX: Int, toY: Int, isNewStroke: Boolean) -> Unit,
+    onDismissProbe: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentOnStroke by rememberUpdatedState(onStroke)
+    var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    val gridWidth = FluidEngine.GRID_WIDTH
+    val gridHeight = FluidEngine.GRID_HEIGHT
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .testTag("simulation_canvas")
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(gridWidth, gridHeight) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        fun toGrid(pos: Offset): Pair<Int, Int> {
+                            val gx = ((pos.x / size.width) * gridWidth)
+                                .roundToInt()
+                                .coerceIn(0, gridWidth - 1)
+                            val gy = ((pos.y / size.height) * gridHeight)
+                                .roundToInt()
+                                .coerceIn(0, gridHeight - 1)
+                            return gx to gy
+                        }
+
+                        var prev = toGrid(down.position)
+                        pointerCell = prev
+                        currentOnStroke(prev.first, prev.second, prev.first, prev.second, true)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            val next = toGrid(change.position)
+                            pointerCell = next
+                            currentOnStroke(prev.first, prev.second, next.first, next.second, false)
+                            prev = next
+                        }
+                        pointerCell = null
+                    }
+                }
+        ) {
+            @Suppress("UNUSED_EXPRESSION")
+            frameTick
+
+            val imageBitmap = bitmap.asImageBitmap()
+            drawImage(
+                image = imageBitmap,
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                filterQuality = FilterQuality.Low
+            )
+
+            pointerCell?.let { (gx, gy) ->
+                val cellW = size.width / gridWidth
+                val cellH = size.height / gridHeight
+                val center = Offset((gx + 0.5f) * cellW, (gy + 0.5f) * cellH)
+                val ringColor = when (toolMode) {
+                    ToolMode.PEN -> selectedMaterial.composeAccentColor
+                    ToolMode.ERASER -> Color(0xFFF87171)
+                    ToolMode.PROBE -> Color(0xFF22D3EE)
+                }
+                if (toolMode == ToolMode.PROBE) {
+                    drawCircle(
+                        color = ringColor,
+                        radius = cellW * 4f,
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                } else {
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.85f),
+                        radius = (brushRadius + 0.5f) * cellW,
+                        center = center,
+                        style = Stroke(width = 1.8.dp.toPx())
+                    )
+                }
+            }
+
+            if (toolMode == ToolMode.PROBE && probeSample != null) {
+                val cellW = size.width / gridWidth
+                val cellH = size.height / gridHeight
+                val center = Offset(
+                    (probeSample.gridX + 0.5f) * cellW,
+                    (probeSample.gridY + 0.5f) * cellH
+                )
+                drawCircle(
+                    color = Color(0xFF22D3EE),
+                    radius = cellW * 3.5f,
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
+        }
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+        ) {
+            if (thermalVision) {
+                AssistChip(
+                    onClick = {},
+                    label = { Text("IR Thermal", style = MaterialTheme.typography.labelSmall) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Thermostat,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = activePourMl > 0 && activePourMaterial != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val pouredMat = activePourMaterial ?: selectedMaterial
+                val formattedMl = remember(activePourMl) {
+                    NumberFormat.getIntegerInstance(Locale.US).format(activePourMl)
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    tonalElevation = 4.dp,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.testTag("added_fluid_volume_pill")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(pouredMat.composeBaseColor)
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "+$formattedMl mL • ${pouredMat.displayName.substringBefore(" (")}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+
+        probeSample?.let { sample ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                tonalElevation = 4.dp,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .testTag("probe_readout_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(sample.material.composeBaseColor)
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    )
+                    Column {
+                        val burningText = if (sample.isBurning) " • BURNING" else ""
+                        Text(
+                            text = "${sample.material.displayName} (${sample.material.formula})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val tempInt = if (sample.temperatureC.isFinite()) sample.temperatureC.roundToInt() else 22
+                        Text(
+                            text = "${tempInt}°C • ${sample.material.density} g/cm³$burningText",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismissProbe,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close probe readout",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Fluides",
+  "description": "2D thermodynamic fluid & combustion sandbox game featuring rocket fuels, oils, water, lava, fire, and interactive simulation pages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

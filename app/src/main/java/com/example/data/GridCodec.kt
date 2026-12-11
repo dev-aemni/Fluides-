@@ -1,0 +1,155 @@
+package com.example.data
+
+import android.util.Base64
+import com.example.simulation.FluidEngine
+import com.example.simulation.MaterialType
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import kotlin.math.min
+
+enum class PresetScenario(val title: String, val subtitle: String) {
+    BLANK("Blank Chamber", "Empty 2D thermodynamic sandbox ready for your own design."),
+    ROCKET_NOZZLE("Rocket Engine Nozzle", "Kerosene (RP-1) + LOX thruster with basalt nozzle & igniter."),
+    DENSITY_COLUMN("Hydrocarbon Density Tower", "Layered Mercury, Water, Crude, Diesel, Kerosene, Methanol, Petrol & Propane."),
+    VOLCANO_CRYO("Magma vs. Cryo Boiler", "1,150°C Lava separated by Steel conductor from Water & Kerosene."),
+    HYPERGOLIC_TANK("Hypergolic Propellant Lab", "Hydrazine & Nitric Acid separated by thin glass walls.")
+}
+
+data class DecodedGrid(
+    val types: ByteArray,
+    val temps: FloatArray,
+    val life: ByteArray
+)
+
+object GridCodec {
+
+    fun encode(engine: FluidEngine): String {
+        val baos = ByteArrayOutputStream()
+        GZIPOutputStream(baos).use { gzip ->
+            val dos = DataOutputStream(gzip)
+            dos.writeInt(engine.size)
+            dos.write(engine.types)
+            dos.write(engine.life)
+            for (i in 0 until engine.size) {
+                val scaled = (engine.temps[i] * 10f).toInt().coerceIn(-30000, 32000)
+                dos.writeShort(scaled)
+            }
+            dos.flush()
+        }
+        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    fun decode(base64: String, expectedSize: Int): DecodedGrid? {
+        if (base64.isBlank()) return null
+        return try {
+            val bytes = Base64.decode(base64, Base64.NO_WRAP)
+            GZIPInputStream(ByteArrayInputStream(bytes)).use { gzip ->
+                val dis = DataInputStream(gzip)
+                val size = dis.readInt()
+                if (size <= 0 || size > 100_000) return null
+                val rawTypes = ByteArray(size)
+                val rawLife = ByteArray(size)
+                val rawTemps = FloatArray(size)
+                dis.readFully(rawTypes)
+                dis.readFully(rawLife)
+                for (i in 0 until size) {
+                    rawTemps[i] = dis.readShort().toFloat() / 10f
+                }
+                if (size == expectedSize) {
+                    DecodedGrid(rawTypes, rawTemps, rawLife)
+                } else {
+                    val types = ByteArray(expectedSize)
+                    val temps = FloatArray(expectedSize) { 22f }
+                    val life = ByteArray(expectedSize)
+                    val copyCount = min(size, expectedSize)
+                    System.arraycopy(rawTypes, 0, types, 0, copyCount)
+                    System.arraycopy(rawTemps, 0, temps, 0, copyCount)
+                    System.arraycopy(rawLife, 0, life, 0, copyCount)
+                    DecodedGrid(types, temps, life)
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun buildPreset(scenario: PresetScenario): FluidEngine {
+        val engine = FluidEngine()
+        val w = engine.width
+        val h = engine.height
+
+        fun fillRect(x0: Int, y0: Int, x1: Int, y1: Int, mat: MaterialType) {
+            for (y in y0.coerceIn(0, h - 1)..y1.coerceIn(0, h - 1)) {
+                for (x in x0.coerceIn(0, w - 1)..x1.coerceIn(0, w - 1)) {
+                    val idx = y * w + x
+                    engine.types[idx] = mat.id
+                    engine.temps[idx] = mat.defaultTempC
+                    engine.life[idx] = if (mat.phase == com.example.simulation.PhaseState.LIQUID) 100 else ((x * 7 + y * 13) and 15).toByte()
+                }
+            }
+        }
+
+        when (scenario) {
+            PresetScenario.BLANK -> Unit
+            PresetScenario.ROCKET_NOZZLE -> {
+                fillRect(20, 32, 23, 102, MaterialType.BASALT)
+                fillRect(84, 32, 87, 102, MaterialType.BASALT)
+                fillRect(20, 32, 87, 35, MaterialType.BASALT)
+                for (step in 0..14) {
+                    fillRect(24, 102 + step, 34 + step, 102 + step, MaterialType.BASALT)
+                    fillRect(73 - step, 102 + step, 83, 102 + step, MaterialType.BASALT)
+                }
+                for (step in 0..14) {
+                    fillRect(20, 117 + step, 48 - step, 117 + step, MaterialType.BASALT)
+                    fillRect(59 + step, 117 + step, 87, 117 + step, MaterialType.BASALT)
+                }
+                fillRect(52, 36, 55, 72, MaterialType.STEEL)
+                fillRect(26, 40, 50, 76, MaterialType.KEROSENE)
+                fillRect(57, 40, 81, 76, MaterialType.LOX)
+                fillRect(46, 109, 47, 112, MaterialType.TORCH)
+                fillRect(60, 109, 61, 112, MaterialType.TORCH)
+                fillRect(10, 160, 97, 165, MaterialType.STEEL)
+            }
+            PresetScenario.DENSITY_COLUMN -> {
+                fillRect(24, 24, 26, 162, MaterialType.GLASS)
+                fillRect(81, 24, 83, 162, MaterialType.GLASS)
+                fillRect(24, 162, 83, 166, MaterialType.BASALT)
+                fillRect(28, 150, 79, 160, MaterialType.MERCURY)
+                fillRect(28, 130, 79, 149, MaterialType.WATER)
+                fillRect(28, 114, 79, 129, MaterialType.CRUDE_OIL)
+                fillRect(28, 98, 79, 113, MaterialType.DIESEL)
+                fillRect(28, 82, 79, 97, MaterialType.KEROSENE)
+                fillRect(28, 66, 79, 81, MaterialType.METHANOL)
+                fillRect(28, 50, 79, 65, MaterialType.PETROL)
+                fillRect(28, 36, 79, 49, MaterialType.LIQUID_PROPANE)
+            }
+            PresetScenario.VOLCANO_CRYO -> {
+                fillRect(14, 64, 16, 156, MaterialType.BASALT)
+                fillRect(91, 64, 93, 156, MaterialType.BASALT)
+                fillRect(14, 156, 93, 160, MaterialType.BASALT)
+                fillRect(52, 70, 55, 155, MaterialType.STEEL)
+                fillRect(18, 108, 50, 154, MaterialType.LAVA)
+                fillRect(28, 157, 40, 159, MaterialType.TORCH)
+                fillRect(57, 114, 89, 154, MaterialType.WATER)
+                fillRect(57, 94, 89, 112, MaterialType.KEROSENE)
+            }
+            PresetScenario.HYPERGOLIC_TANK -> {
+                fillRect(18, 36, 20, 88, MaterialType.GLASS)
+                fillRect(52, 36, 55, 88, MaterialType.GLASS)
+                fillRect(87, 36, 89, 88, MaterialType.GLASS)
+                fillRect(18, 88, 89, 90, MaterialType.GLASS)
+                fillRect(21, 46, 51, 86, MaterialType.HYDRAZINE)
+                fillRect(56, 46, 86, 86, MaterialType.NITRIC_ACID)
+                fillRect(12, 152, 95, 156, MaterialType.STEEL)
+                fillRect(12, 130, 14, 154, MaterialType.STEEL)
+                fillRect(93, 130, 95, 154, MaterialType.STEEL)
+            }
+        }
+        engine.renderPixels()
+        return engine
+    }
+}
