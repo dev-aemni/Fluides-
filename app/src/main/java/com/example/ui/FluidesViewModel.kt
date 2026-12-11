@@ -104,7 +104,7 @@ class FluidesViewModel @JvmOverloads constructor(
 
     private fun pxToMilliliters(px: Int): Int {
         if (px <= 0) return 0
-        return ((px / 3.0f) * 1000.0f).roundToInt()
+        return ((px / 4.0f) * 1000.0f).roundToInt()
     }
 
     init {

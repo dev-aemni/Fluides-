@@ -88,8 +88,7 @@ import com.example.ui.components.MaterialPaletteSheet
 import com.example.ui.components.MaterialSpecsDialog
 import com.example.ui.components.PagesManagerSheet
 import com.example.ui.components.SimulationCanvas
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.ui.components.formatFluidVolume
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -150,9 +149,9 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                             overflow = TextOverflow.Ellipsis
                         )
                         val avgDisplay = if (state.avgTempC.isFinite()) state.avgTempC.roundToInt() else 22
-                        val totalMlDisplay = NumberFormat.getIntegerInstance(Locale.US).format(state.totalFluidMl)
+                        val totalVolumeDisplay = formatFluidVolume(state.totalFluidMl)
                         Text(
-                            text = "$totalMlDisplay mL • ${avgDisplay}°C",
+                            text = "$totalVolumeDisplay • ${avgDisplay}°C",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1

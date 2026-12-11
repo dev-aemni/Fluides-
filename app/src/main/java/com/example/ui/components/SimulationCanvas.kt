@@ -50,9 +50,16 @@ import com.example.simulation.FluidEngine
 import com.example.simulation.MaterialType
 import com.example.simulation.ProbeSample
 import com.example.ui.ToolMode
-import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
+
+fun formatFluidVolume(ml: Int): String {
+    return if (ml >= 1000) {
+        String.format(Locale.US, "%.2fL", ml / 1000f)
+    } else {
+        "$ml mL"
+    }
+}
 
 @Composable
 fun SimulationCanvas(
@@ -198,8 +205,8 @@ fun SimulationCanvas(
                 exit = fadeOut()
             ) {
                 val pouredMat = activePourMaterial ?: selectedMaterial
-                val formattedMl = remember(activePourMl) {
-                    NumberFormat.getIntegerInstance(Locale.US).format(activePourMl)
+                val formattedVolume = remember(activePourMl) {
+                    formatFluidVolume(activePourMl)
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
@@ -226,7 +233,7 @@ fun SimulationCanvas(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "+$formattedMl mL • ${pouredMat.displayName.substringBefore(" (")}",
+                            text = "+$formattedVolume • ${pouredMat.displayName.substringBefore(" (")}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )

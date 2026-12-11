@@ -324,4 +324,43 @@ class FluidEngineTest {
         val topTemp = (12..14).flatMap { y -> (6..9).map { x -> engine.temps[y * 16 + x] } }.average()
         assertTrue("Top water temperature ($topTemp) should warm significantly via thermal convection", topTemp > 32.0)
     }
+
+    @Test
+    fun pouredDropletFallsCohesivelyInAirThenSplatsOnFloor() {
+        val engine = FluidEngine(width = 32, height = 40)
+        // Spawn a radius-2 water drop near the top center (x=16, y=4)
+        engine.paintDisc(16, 4, radius = 2, material = MaterialType.WATER)
+
+        // After 5 ticks in mid-air, all cells should remain tightly cohesive around x=16
+        repeat(5) { engine.step() }
+        var maxAirSpread = 0
+        for (y in 0 until 25) {
+            for (x in 0 until engine.width) {
+                if (engine.types[y * engine.width + x] == MaterialType.WATER.id) {
+                    val dist = kotlin.math.abs(x - 16)
+                    if (dist > maxAirSpread) maxAirSpread = dist
+                }
+            }
+        }
+        assertTrue("Falling droplet should stay cohesive in air (maxAirSpread=$maxAirSpread)", maxAirSpread <= 3)
+
+        // Continue until it hits the chamber floor and splats outward
+        repeat(30) { engine.step() }
+        var floorSpread = 0
+        for (x in 0 until engine.width) {
+            if (engine.types[(engine.height - 1) * engine.width + x] == MaterialType.WATER.id) {
+                val dist = kotlin.math.abs(x - 16)
+                if (dist > floorSpread) floorSpread = dist
+            }
+        }
+        assertTrue("Droplet should splat and spread outward after hitting floor (floorSpread=$floorSpread)", floorSpread >= 4)
+    }
+
+    @Test
+    fun fluidVolumeFormattingUsesMlBelow1000AndLitersAtOrAbove1000() {
+        assertTrue(com.example.ui.components.formatFluidVolume(250) == "250 mL")
+        assertTrue(com.example.ui.components.formatFluidVolume(750) == "750 mL")
+        assertTrue(com.example.ui.components.formatFluidVolume(1000) == "1.00L")
+        assertTrue(com.example.ui.components.formatFluidVolume(1250) == "1.25L")
+    }
 }

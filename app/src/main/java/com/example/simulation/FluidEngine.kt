@@ -142,8 +142,8 @@ class FluidEngine(
                             fuelRemainder[idx] = if (material.phase == PhaseState.LIQUID) 100f else 0f
                             burning[idx] = false
                             flameStyle[idx] = material.flameColorStyle
-                            vx[idx] = if (material.phase == PhaseState.LIQUID) dx * 0.22f + (rng.nextFloat() - 0.5f) * 0.45f else 0f
-                            vy[idx] = if (material.phase == PhaseState.LIQUID) 0.5f else 0f
+                            vx[idx] = 0f
+                            vy[idx] = if (material.phase == PhaseState.LIQUID) 0.55f else 0f
                         }
                     }
                 }
@@ -163,8 +163,8 @@ class FluidEngine(
     ): Int {
         var totalAdded = 0
         val steps = max(abs(x1 - x0), abs(y1 - y0)).coerceAtLeast(1)
-        val strokeVx = ((x1 - x0).toFloat() / steps).coerceIn(-1.8f, 1.8f)
-        val strokeVy = ((y1 - y0).toFloat() / steps).coerceIn(-1.8f, 1.8f)
+        val strokeVx = ((x1 - x0).toFloat() / steps).coerceIn(-0.65f, 0.65f)
+        val strokeVy = ((y1 - y0).toFloat() / steps).coerceIn(-0.45f, 0.85f)
         for (i in 0..steps) {
             val t = i.toFloat() / steps
             val x = (x0 + (x1 - x0) * t).roundToInt()
@@ -172,8 +172,8 @@ class FluidEngine(
             totalAdded += paintDisc(x, y, radius, material, erase)
             if (!erase && material.phase == PhaseState.LIQUID && x in 0 until width && y in 0 until height) {
                 val idx = y * width + x
-                vx[idx] += strokeVx * 0.55f
-                vy[idx] += strokeVy * 0.35f
+                vx[idx] = (vx[idx] + strokeVx * 0.22f).coerceIn(-0.9f, 0.9f)
+                vy[idx] = (vy[idx] + strokeVy * 0.22f).coerceIn(-0.5f, 1.5f)
             }
         }
         return totalAdded
@@ -622,8 +622,17 @@ class FluidEngine(
             val ny = (curY + if (abs(vy[curIdx]) >= 0.45f) dirY else 0)
             if (nx == curX && ny == curY) break
             if (nx !in 0 until width || ny !in 0 until height) {
-                vx[curIdx] = -vx[curIdx] * 0.45f
-                vy[curIdx] = -vy[curIdx] * 0.35f
+                // Impact against chamber floor / wall -> splat outward along surface!
+                val impactSpeed = abs(vx[curIdx]) + abs(vy[curIdx])
+                if (ny !in 0 until height) {
+                    val push = if (rng.nextBoolean()) 1 else -1
+                    vx[curIdx] = (vx[curIdx] + push * impactSpeed * 0.52f * viscDamp).coerceIn(-3.5f, 3.5f)
+                    vy[curIdx] = if (impactSpeed > 2.2f) -impactSpeed * 0.14f else 0f
+                } else {
+                    val push = if (rng.nextBoolean()) 1 else -1
+                    vy[curIdx] = (vy[curIdx] + push * impactSpeed * 0.52f * viscDamp).coerceIn(-3.5f, 3.5f)
+                    vx[curIdx] = -vx[curIdx] * 0.25f
+                }
                 break
             }
             val nextIdx = ny * width + nx
@@ -634,16 +643,27 @@ class FluidEngine(
                 curIdx = nextIdx
                 moved = true
             } else {
-                // Convert impact momentum into orthogonal wave slosh!
-                val impactSpeed = abs(vx[curIdx]) + abs(vy[curIdx])
-                if (abs(gy) >= abs(gx)) {
-                    val push = if (rng.nextBoolean()) 1 else -1
-                    vx[curIdx] = (vx[curIdx] + push * impactSpeed * 0.32f * viscDamp).coerceIn(-3.5f, 3.5f)
-                    vy[curIdx] *= 0.25f
+                val nextMat = MaterialType.fromId(types[nextIdx])
+                val isFreeFallingPeer = nextMat.phase == PhaseState.LIQUID && (
+                    (abs(gy) >= abs(gx) && abs(vy[nextIdx]) > 0.65f) ||
+                    (abs(gx) > abs(gy) && abs(vx[nextIdx]) > 0.65f)
+                )
+                if (!isFreeFallingPeer) {
+                    // Real impact on solid ground or settled liquid pool -> convert momentum into splash & slosh!
+                    val impactSpeed = abs(vx[curIdx]) + abs(vy[curIdx])
+                    if (abs(gy) >= abs(gx)) {
+                        val push = if (rng.nextBoolean()) 1 else -1
+                        vx[curIdx] = (vx[curIdx] + push * impactSpeed * 0.46f * viscDamp).coerceIn(-3.5f, 3.5f)
+                        vy[curIdx] *= 0.2f
+                    } else {
+                        val push = if (rng.nextBoolean()) 1 else -1
+                        vy[curIdx] = (vy[curIdx] + push * impactSpeed * 0.46f * viscDamp).coerceIn(-3.5f, 3.5f)
+                        vx[curIdx] *= 0.2f
+                    }
                 } else {
-                    val push = if (rng.nextBoolean()) 1 else -1
-                    vy[curIdx] = (vy[curIdx] + push * impactSpeed * 0.32f * viscDamp).coerceIn(-3.5f, 3.5f)
-                    vx[curIdx] *= 0.25f
+                    // Stay cohesive in the falling stream by syncing velocity gently
+                    vy[curIdx] = (vy[curIdx] * 0.7f + vy[nextIdx] * 0.3f).coerceIn(-3.5f, 3.5f)
+                    vx[curIdx] *= 0.85f
                 }
                 break
             }
@@ -651,30 +671,55 @@ class FluidEngine(
 
         if (moved) return
 
-        // 2. Diagonal slide along gravity
-        val primaryDx = if (abs(gx) > 0.3f) (if (gx > 0f) 1 else -1) else (if (vx[curIdx] >= 0f) 1 else -1)
-        val primaryDy = if (abs(gy) > 0.3f) (if (gy > 0f) 1 else -1) else (if (vy[curIdx] >= 0f) 1 else -1)
-
-        val candidates = if (abs(gy) >= abs(gx)) {
-            listOf(primaryDx to primaryDy, -primaryDx to primaryDy)
+        // Check whether this liquid cell is supported on a floor/wall/settled pool (not falling through air!)
+        val isSupported = if (abs(gy) >= abs(gx)) {
+            val downY = curY + if (gy >= 0f) 1 else -1
+            if (downY !in 0 until height) {
+                true
+            } else {
+                val belowIdx = downY * width + curX
+                val belowMat = MaterialType.fromId(types[belowIdx])
+                belowMat.phase == PhaseState.SOLID || (belowMat.phase == PhaseState.LIQUID && abs(vy[belowIdx]) < 0.75f)
+            }
         } else {
-            listOf(primaryDx to primaryDy, primaryDx to -primaryDy)
+            val sideX = curX + if (gx >= 0f) 1 else -1
+            if (sideX !in 0 until width) {
+                true
+            } else {
+                val sideIdx = curY * width + sideX
+                val sideMat = MaterialType.fromId(types[sideIdx])
+                sideMat.phase == PhaseState.SOLID || (sideMat.phase == PhaseState.LIQUID && abs(vx[sideIdx]) < 0.75f)
+            }
         }
-        for ((dx, dy) in candidates) {
-            val nx = curX + dx
-            val ny = curY + dy
-            if (nx in 0 until width && ny in 0 until height) {
-                val diagIdx = ny * width + nx
-                if (canDisplaceLiquid(mat, diagIdx)) {
-                    vx[curIdx] = (vx[curIdx] + dx * 0.35f * viscDamp).coerceIn(-3.2f, 3.2f)
-                    vy[curIdx] = (vy[curIdx] + dy * 0.35f * viscDamp).coerceIn(-3.2f, 3.2f)
-                    swapCells(curIdx, diagIdx)
-                    return
+
+        // 2. Diagonal slide along gravity (only slide off solid/liquid mounds or when already supported so falling drops don't spray in air)
+        if (isSupported) {
+            val primaryDx = if (abs(gx) > 0.3f) (if (gx > 0f) 1 else -1) else (if (vx[curIdx] >= 0f) 1 else -1)
+            val primaryDy = if (abs(gy) > 0.3f) (if (gy > 0f) 1 else -1) else (if (vy[curIdx] >= 0f) 1 else -1)
+
+            val candidates = if (abs(gy) >= abs(gx)) {
+                listOf(primaryDx to primaryDy, -primaryDx to primaryDy)
+            } else {
+                listOf(primaryDx to primaryDy, primaryDx to -primaryDy)
+            }
+            for ((dx, dy) in candidates) {
+                val nx = curX + dx
+                val ny = curY + dy
+                if (nx in 0 until width && ny in 0 until height) {
+                    val diagIdx = ny * width + nx
+                    if (canDisplaceLiquid(mat, diagIdx)) {
+                        vx[curIdx] = (vx[curIdx] + dx * 0.35f * viscDamp).coerceIn(-3.2f, 3.2f)
+                        vy[curIdx] = (vy[curIdx] + dy * 0.35f * viscDamp).coerceIn(-3.2f, 3.2f)
+                        swapCells(curIdx, diagIdx)
+                        return
+                    }
                 }
             }
         }
 
-        // 3. Hydrostatic leveling orthogonal to dominant gravity axis (waving flat liquid surface!)
+        // 3. Hydrostatic leveling orthogonal to dominant gravity axis (ONLY when supported on floor/pool!)
+        if (!isSupported) return
+
         val maxScan = when (mat.viscosity) {
             1 -> 18
             2 -> 14
@@ -691,8 +736,10 @@ class FluidEngine(
                 val checkIdx = curY * width + tx
                 val checkMat = MaterialType.fromId(types[checkIdx])
                 if (checkMat == MaterialType.EMPTY || checkMat.phase == PhaseState.GAS) {
-                    vx[curIdx] = (vx[curIdx] + scanDir * 0.25f * viscDamp).coerceIn(-3.0f, 3.0f)
-                    swapCells(curIdx, checkIdx)
+                    if (d == 1) {
+                        vx[curIdx] = (vx[curIdx] + scanDir * 0.25f * viscDamp).coerceIn(-3.0f, 3.0f)
+                        swapCells(curIdx, checkIdx)
+                    }
                     return
                 } else if (checkMat.phase == PhaseState.SOLID) {
                     break
@@ -715,8 +762,10 @@ class FluidEngine(
                 val checkIdx = ty * width + curX
                 val checkMat = MaterialType.fromId(types[checkIdx])
                 if (checkMat == MaterialType.EMPTY || checkMat.phase == PhaseState.GAS) {
-                    vy[curIdx] = (vy[curIdx] + scanDir * 0.25f * viscDamp).coerceIn(-3.0f, 3.0f)
-                    swapCells(curIdx, checkIdx)
+                    if (d == 1) {
+                        vy[curIdx] = (vy[curIdx] + scanDir * 0.25f * viscDamp).coerceIn(-3.0f, 3.0f)
+                        swapCells(curIdx, checkIdx)
+                    }
                     return
                 } else if (checkMat.phase == PhaseState.SOLID) {
                     break
@@ -760,6 +809,17 @@ class FluidEngine(
                             continue
                         }
                     }
+                }
+
+                // Keep free-falling droplets/streams cohesive until they land on ground or a pool
+                val downOff = if (abs(gravityY) >= abs(gravityX)) (if (gravityY >= 0f) w else -w) else (if (gravityX >= 0f) 1 else -1)
+                val belowIdx = idx + downOff
+                val belowMat = MaterialType.fromId(types[belowIdx])
+                val isAirborneDroplet = belowMat == MaterialType.EMPTY || belowMat.phase == PhaseState.GAS ||
+                    (belowMat.phase == PhaseState.LIQUID && (abs(vx[belowIdx]) + abs(vy[belowIdx])) > 0.85f)
+                if (isAirborneDroplet) {
+                    if (abs(gravityY) >= abs(gravityX)) vx[idx] *= 0.85f else vy[idx] *= 0.85f
+                    continue
                 }
 
                 // Heavy eddy mixing between miscible liquids (1-cell and 2-cell swirl!)
