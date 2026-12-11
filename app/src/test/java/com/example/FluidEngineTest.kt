@@ -283,18 +283,21 @@ class FluidEngineTest {
 
         var methanolBlueFlameFound = false
         var nitroYellowWhiteFlameFound = false
-        for (i in 0 until methanolEngine.size) {
-            if (methanolEngine.types[i] == MaterialType.FIRE.id && methanolEngine.flameStyle[i].toInt() == 1) {
-                val argb = methanolEngine.pixelBuffer[i]
-                val b = argb and 0xFF
-                val r = (argb shr 16) and 0xFF
-                if (b >= r) methanolBlueFlameFound = true
-            }
-            if (nitroEngine.types[i] == MaterialType.FIRE.id && nitroEngine.flameStyle[i].toInt() == 6) {
-                val argb = nitroEngine.pixelBuffer[i]
-                val r = (argb shr 16) and 0xFF
-                val g = (argb shr 8) and 0xFF
-                if (r > 180 && g > 140) nitroYellowWhiteFlameFound = true
+        for (y in 0 until methanolEngine.height) {
+            for (x in 0 until methanolEngine.width) {
+                val i = y * methanolEngine.width + x
+                if (methanolEngine.types[i] == MaterialType.FIRE.id && methanolEngine.flameStyle[i].toInt() == 1) {
+                    val argb = methanolEngine.getRenderedCellArgb(x, y)
+                    val b = argb and 0xFF
+                    val r = (argb shr 16) and 0xFF
+                    if (b >= r) methanolBlueFlameFound = true
+                }
+                if (nitroEngine.types[i] == MaterialType.FIRE.id && nitroEngine.flameStyle[i].toInt() == 6) {
+                    val argb = nitroEngine.getRenderedCellArgb(x, y)
+                    val r = (argb shr 16) and 0xFF
+                    val g = (argb shr 8) and 0xFF
+                    if (r > 180 && g > 140) nitroYellowWhiteFlameFound = true
+                }
             }
         }
         assertTrue("Methanol should emit blue flame (style 1)", methanolBlueFlameFound)
@@ -362,5 +365,29 @@ class FluidEngineTest {
         assertTrue(com.example.ui.components.formatFluidVolume(750) == "750 mL")
         assertTrue(com.example.ui.components.formatFluidVolume(1000) == "1.00L")
         assertTrue(com.example.ui.components.formatFluidVolume(1250) == "1.25L")
+    }
+
+    @Test
+    fun threeXSubPixelRendererRoundsDropletsAndFillsConcaveWaveMeniscus() {
+        val engine = FluidEngine(width = 12, height = 12)
+        // Isolated single water droplet at (5, 5)
+        engine.types[5 * 12 + 5] = MaterialType.WATER.id
+        // Stair-step pool at (2, 9), (2, 10), (3, 10) -> (3, 9) is empty concave corner!
+        engine.types[9 * 12 + 2] = MaterialType.WATER.id
+        engine.types[10 * 12 + 2] = MaterialType.WATER.id
+        engine.types[10 * 12 + 3] = MaterialType.WATER.id
+
+        engine.renderPixels()
+
+        val rw = engine.renderWidth
+        // Center sub-pixel of isolated droplet is bright blue, outer corner sub-pixel is black (rounded, not boxy)
+        val centerDrop = engine.pixelBuffer[(5 * 3 + 1) * rw + (5 * 3 + 1)]
+        val cornerDrop = engine.pixelBuffer[(5 * 3) * rw + (5 * 3)]
+        assertTrue("Isolated droplet center must be colored blue", (centerDrop and 0xFF) > 100)
+        assertTrue("Isolated droplet corner must be rounded to black", cornerDrop == 0xFF000000.toInt())
+
+        // Concave wave corner at EMPTY cell (3, 9) bottom-left sub-pixel (sx=0, sy=2) should have smooth meniscus fillet!
+        val meniscusFillet = engine.pixelBuffer[(9 * 3 + 2) * rw + (3 * 3)]
+        assertTrue("Concave wave corner should receive smooth meniscus fillet", (meniscusFillet and 0xFF) > 60)
     }
 }

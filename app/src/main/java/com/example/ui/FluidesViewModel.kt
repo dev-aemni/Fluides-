@@ -84,11 +84,11 @@ class FluidesViewModel @JvmOverloads constructor(
 
     val engine = FluidEngine()
     val renderBitmap: Bitmap = Bitmap.createBitmap(
-        engine.width,
-        engine.height,
+        engine.renderWidth,
+        engine.renderHeight,
         Bitmap.Config.ARGB_8888
     )
-    private val pixelCopy = IntArray(engine.size)
+    private val pixelCopy = IntArray(engine.renderSize)
     private val engineLock = Any()
 
     val pages: StateFlow<List<SimulationPageEntity>> = repository.allPages
@@ -104,7 +104,7 @@ class FluidesViewModel @JvmOverloads constructor(
 
     private fun pxToMilliliters(px: Int): Int {
         if (px <= 0) return 0
-        return ((px / 4.0f) * 1000.0f).roundToInt()
+        return ((px / 4.5f) * 1000.0f).roundToInt()
     }
 
     init {
@@ -181,7 +181,7 @@ class FluidesViewModel @JvmOverloads constructor(
                                 engine.step()
                             }
                             engine.renderPixels()
-                            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.size)
+                            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
                             EngineStatsSnapshot(
                                 activeParticles = engine.activeParticleCount,
                                 liquidParticles = engine.liquidParticleCount,
@@ -193,11 +193,11 @@ class FluidesViewModel @JvmOverloads constructor(
                     renderBitmap.setPixels(
                         pixelCopy,
                         0,
-                        engine.width,
+                        engine.renderWidth,
                         0,
                         0,
-                        engine.width,
-                        engine.height
+                        engine.renderWidth,
+                        engine.renderHeight
                     )
                     val currentProbe = state.probeSample?.let { p ->
                         synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
@@ -238,7 +238,7 @@ class FluidesViewModel @JvmOverloads constructor(
                 synchronized(engineLock) {
                     engine.step()
                     engine.renderPixels()
-                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.size)
+                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
                     EngineStatsSnapshot(
                         activeParticles = engine.activeParticleCount,
                         liquidParticles = engine.liquidParticleCount,
@@ -247,7 +247,7 @@ class FluidesViewModel @JvmOverloads constructor(
                     )
                 }
             }
-            renderBitmap.setPixels(pixelCopy, 0, engine.width, 0, 0, engine.width, engine.height)
+            renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
             val currentProbe = _uiState.value.probeSample?.let { p ->
                 synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
             }
@@ -289,11 +289,11 @@ class FluidesViewModel @JvmOverloads constructor(
                     )
                     if (!state.isRunning) {
                         engine.renderPixels()
-                        System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.size)
+                        System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
                     }
                 }
                 if (!state.isRunning) {
-                    renderBitmap.setPixels(pixelCopy, 0, engine.width, 0, 0, engine.width, engine.height)
+                    renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
                 }
                 val isLiquidPour = !isErase && state.selectedMaterial.phase == PhaseState.LIQUID
                 if (isLiquidPour && addedPx > 0) {
@@ -375,11 +375,11 @@ class FluidesViewModel @JvmOverloads constructor(
             engine.thermalVision = next
             if (!_uiState.value.isRunning) {
                 engine.renderPixels()
-                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.size)
+                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
             }
         }
         if (!_uiState.value.isRunning) {
-            renderBitmap.setPixels(pixelCopy, 0, engine.width, 0, 0, engine.width, engine.height)
+            renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         }
         _uiState.update {
             it.copy(
@@ -435,9 +435,9 @@ class FluidesViewModel @JvmOverloads constructor(
         synchronized(engineLock) {
             engine.clear()
             engine.renderPixels()
-            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.size)
+            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
         }
-        renderBitmap.setPixels(pixelCopy, 0, engine.width, 0, 0, engine.width, engine.height)
+        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         _uiState.update {
             it.copy(
                 showClearWarning = false,
@@ -656,7 +656,7 @@ class FluidesViewModel @JvmOverloads constructor(
                     engine.clear()
                 }
                 engine.renderPixels()
-                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.size)
+                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
                 EngineStatsSnapshot(
                     activeParticles = engine.activeParticleCount,
                     liquidParticles = engine.liquidParticleCount,
@@ -666,7 +666,7 @@ class FluidesViewModel @JvmOverloads constructor(
             }
         }
         pourHideJob?.cancel()
-        renderBitmap.setPixels(pixelCopy, 0, engine.width, 0, 0, engine.width, engine.height)
+        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         _uiState.update {
             it.copy(
                 activePage = page,

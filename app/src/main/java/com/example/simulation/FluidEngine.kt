@@ -25,9 +25,13 @@ class FluidEngine(
     companion object {
         const val GRID_WIDTH = 108
         const val GRID_HEIGHT = 176
+        const val RENDER_SCALE = 3
     }
 
     val size: Int = width * height
+    val renderWidth: Int = width * RENDER_SCALE
+    val renderHeight: Int = height * RENDER_SCALE
+    val renderSize: Int = renderWidth * renderHeight
     val types = ByteArray(size)
     val temps = FloatArray(size) { 22f }
     val life = ByteArray(size)
@@ -37,7 +41,8 @@ class FluidEngine(
     val flameStyle = ByteArray(size)
     private val fuelRemainder = FloatArray(size)
     private val stampedTick = IntArray(size)
-    val pixelBuffer = IntArray(size)
+    private val cellColorBuffer = IntArray(size)
+    val pixelBuffer = IntArray(renderSize)
 
     var ambientTempC: Float = 22f
     var gravityScale: Float = 1.0f
@@ -172,8 +177,8 @@ class FluidEngine(
             totalAdded += paintDisc(x, y, radius, material, erase)
             if (!erase && material.phase == PhaseState.LIQUID && x in 0 until width && y in 0 until height) {
                 val idx = y * width + x
-                vx[idx] = (vx[idx] + strokeVx * 0.22f).coerceIn(-0.9f, 0.9f)
-                vy[idx] = (vy[idx] + strokeVy * 0.22f).coerceIn(-0.5f, 1.5f)
+                vx[idx] = (vx[idx] + strokeVx * 0.16f).coerceIn(-0.6f, 0.6f)
+                vy[idx] = max(vy[idx], 0.55f + strokeVy * 0.12f).coerceIn(0.45f, 1.1f)
             }
         }
         return totalAdded
@@ -1006,27 +1011,329 @@ class FluidEngine(
         maxTempC = if (highest.isFinite()) highest else ambientTempC
     }
 
+    fun getRenderedCellArgb(x: Int, y: Int): Int {
+        if (x !in 0 until width || y !in 0 until height) return 0xFF000000.toInt()
+        val rx = x * RENDER_SCALE + 1
+        val ry = y * RENDER_SCALE + 1
+        return pixelBuffer[ry * renderWidth + rx]
+    }
+
     /**
-     * Pure #000000 black background (no grid patterns!), smooth liquid color blending,
-     * specular surface meniscus, wave highlights, and subtle ember bloom around fire/lava.
+     * Pure #000000 black background (no grid patterns!), 3x sub-pixel rounded fluid contours,
+     * concave wave meniscus fillets, smooth liquid color blending, specular highlights,
+     * and fuel-matched ember bloom around fire/lava.
      */
     fun renderPixels() {
         val isThermal = thermalVision
         val w = width
         val h = height
+        val rw = renderWidth
 
+        // Pass 1: Compute rich per-cell base colors
         for (y in 0 until h) {
             val row = y * w
             for (x in 0 until w) {
                 val i = row + x
                 val mat = MaterialType.fromId(types[i])
-                if (isThermal) {
-                    pixelBuffer[i] = temperatureToThermalArgb(temps[i], mat != MaterialType.EMPTY)
+                cellColorBuffer[i] = if (isThermal) {
+                    temperatureToThermalArgb(temps[i], mat != MaterialType.EMPTY)
                 } else {
-                    pixelBuffer[i] = renderMaterialArgb(mat, x, y, i)
+                    renderMaterialArgb(mat, x, y, i)
                 }
             }
         }
+
+        // Pass 2: 3x3 sub-pixel smooth contour & meniscus upscaling
+        for (y in 0 until h) {
+            val row = y * w
+            val outYBase = y * 3
+            for (x in 0 until w) {
+                val i = row + x
+                val mat = MaterialType.fromId(types[i])
+                val baseColor = cellColorBuffer[i]
+                val outXBase = x * 3
+
+                if (isThermal) {
+                    writeSolid3x3(outXBase, outYBase, rw, baseColor)
+                    continue
+                }
+
+                val upIdx = if (y > 0) i - w else -1
+                val downIdx = if (y + 1 < h) i + w else -1
+                val leftIdx = if (x > 0) i - 1 else -1
+                val rightIdx = if (x + 1 < w) i + 1 else -1
+
+                val upMat = if (upIdx >= 0) MaterialType.fromId(types[upIdx]) else MaterialType.EMPTY
+                val downMat = if (downIdx >= 0) MaterialType.fromId(types[downIdx]) else MaterialType.BASALT
+                val leftMat = if (leftIdx >= 0) MaterialType.fromId(types[leftIdx]) else MaterialType.BASALT
+                val rightMat = if (rightIdx >= 0) MaterialType.fromId(types[rightIdx]) else MaterialType.BASALT
+
+                when {
+                    mat == MaterialType.EMPTY -> {
+                        renderEmptySubPixels(
+                            outXBase = outXBase,
+                            outYBase = outYBase,
+                            rw = rw,
+                            upIdx = upIdx,
+                            downIdx = downIdx,
+                            leftIdx = leftIdx,
+                            rightIdx = rightIdx,
+                            upMat = upMat,
+                            downMat = downMat,
+                            leftMat = leftMat,
+                            rightMat = rightMat,
+                            glowColor = baseColor
+                        )
+                    }
+                    mat.phase == PhaseState.LIQUID -> {
+                        renderLiquidSubPixels(
+                            outXBase = outXBase,
+                            outYBase = outYBase,
+                            rw = rw,
+                            mat = mat,
+                            c = baseColor,
+                            upIdx = upIdx,
+                            downIdx = downIdx,
+                            leftIdx = leftIdx,
+                            rightIdx = rightIdx,
+                            upMat = upMat,
+                            downMat = downMat,
+                            leftMat = leftMat,
+                            rightMat = rightMat
+                        )
+                    }
+                    mat.phase == PhaseState.GAS -> {
+                        renderGasOrFlameSubPixels(
+                            outXBase = outXBase,
+                            outYBase = outYBase,
+                            rw = rw,
+                            c = baseColor,
+                            isFlame = (mat == MaterialType.FIRE || mat == MaterialType.ROCKET_PLUME),
+                            upMat = upMat,
+                            downMat = downMat,
+                            leftMat = leftMat,
+                            rightMat = rightMat
+                        )
+                    }
+                    else -> {
+                        // Crisp architectural solid with subtle top/left exposed bevel
+                        val topCol = if (upMat == MaterialType.EMPTY) lerpColor(baseColor, mat.accentColor, 0.25f) else baseColor
+                        val o0 = outYBase * rw + outXBase
+                        val o1 = o0 + rw
+                        val o2 = o1 + rw
+                        pixelBuffer[o0] = topCol
+                        pixelBuffer[o0 + 1] = topCol
+                        pixelBuffer[o0 + 2] = topCol
+                        pixelBuffer[o1] = baseColor
+                        pixelBuffer[o1 + 1] = baseColor
+                        pixelBuffer[o1 + 2] = baseColor
+                        pixelBuffer[o2] = baseColor
+                        pixelBuffer[o2 + 1] = baseColor
+                        pixelBuffer[o2 + 2] = baseColor
+                    }
+                }
+            }
+        }
+    }
+
+    private fun writeSolid3x3(outXBase: Int, outYBase: Int, rw: Int, color: Int) {
+        val o0 = outYBase * rw + outXBase
+        val o1 = o0 + rw
+        val o2 = o1 + rw
+        pixelBuffer[o0] = color; pixelBuffer[o0 + 1] = color; pixelBuffer[o0 + 2] = color
+        pixelBuffer[o1] = color; pixelBuffer[o1 + 1] = color; pixelBuffer[o1 + 2] = color
+        pixelBuffer[o2] = color; pixelBuffer[o2 + 1] = color; pixelBuffer[o2 + 2] = color
+    }
+
+    private fun renderEmptySubPixels(
+        outXBase: Int,
+        outYBase: Int,
+        rw: Int,
+        upIdx: Int,
+        downIdx: Int,
+        leftIdx: Int,
+        rightIdx: Int,
+        upMat: MaterialType,
+        downMat: MaterialType,
+        leftMat: MaterialType,
+        rightMat: MaterialType,
+        glowColor: Int
+    ) {
+        val black = 0xFF000000.toInt()
+        val hasGlow = glowColor != black
+        val softGlow = if (hasGlow) lerpColor(black, glowColor, 0.45f) else black
+
+        var c00 = if (hasGlow && (upMat == MaterialType.FIRE || leftMat == MaterialType.FIRE || upMat == MaterialType.LAVA || leftMat == MaterialType.LAVA)) softGlow else black
+        var c10 = if (hasGlow && (upMat == MaterialType.FIRE || upMat == MaterialType.LAVA || upMat == MaterialType.ROCKET_PLUME)) glowColor else softGlow
+        var c20 = if (hasGlow && (upMat == MaterialType.FIRE || rightMat == MaterialType.FIRE || upMat == MaterialType.LAVA || rightMat == MaterialType.LAVA)) softGlow else black
+        var c01 = if (hasGlow && (leftMat == MaterialType.FIRE || leftMat == MaterialType.LAVA || leftMat == MaterialType.ROCKET_PLUME)) glowColor else softGlow
+        val c11 = softGlow
+        var c21 = if (hasGlow && (rightMat == MaterialType.FIRE || rightMat == MaterialType.LAVA || rightMat == MaterialType.ROCKET_PLUME)) glowColor else softGlow
+        var c02 = if (hasGlow && (downMat == MaterialType.FIRE || leftMat == MaterialType.FIRE || downMat == MaterialType.LAVA || leftMat == MaterialType.LAVA)) glowColor else softGlow
+        var c12 = if (hasGlow && (downMat == MaterialType.FIRE || downMat == MaterialType.LAVA || downMat == MaterialType.ROCKET_PLUME)) glowColor else softGlow
+        var c22 = if (hasGlow && (downMat == MaterialType.FIRE || rightMat == MaterialType.FIRE || downMat == MaterialType.LAVA || rightMat == MaterialType.LAVA)) glowColor else softGlow
+
+        if (!hasGlow) {
+            c10 = black; c01 = black; c21 = black; c02 = black; c12 = black; c22 = black
+        }
+
+        // Smooth concave meniscus fillets where 2 neighboring liquids meet at a 90° wave stair-step!
+        val upLiq = upMat.phase == PhaseState.LIQUID
+        val downLiq = downMat.phase == PhaseState.LIQUID
+        val leftLiq = leftMat.phase == PhaseState.LIQUID
+        val rightLiq = rightMat.phase == PhaseState.LIQUID
+
+        if (upLiq && leftLiq && upIdx >= 0 && leftIdx >= 0) {
+            val fillet = lerpColor(cellColorBuffer[upIdx], cellColorBuffer[leftIdx], 0.5f)
+            c00 = lerpColor(c00, fillet, 0.72f)
+            c10 = lerpColor(c10, fillet, 0.22f)
+            c01 = lerpColor(c01, fillet, 0.22f)
+        }
+        if (upLiq && rightLiq && upIdx >= 0 && rightIdx >= 0) {
+            val fillet = lerpColor(cellColorBuffer[upIdx], cellColorBuffer[rightIdx], 0.5f)
+            c20 = lerpColor(c20, fillet, 0.72f)
+            c10 = lerpColor(c10, fillet, 0.22f)
+            c21 = lerpColor(c21, fillet, 0.22f)
+        }
+        if (downLiq && leftLiq && downIdx >= 0 && leftIdx >= 0) {
+            val fillet = lerpColor(cellColorBuffer[downIdx], cellColorBuffer[leftIdx], 0.5f)
+            c02 = lerpColor(c02, fillet, 0.74f)
+            c01 = lerpColor(c01, fillet, 0.24f)
+            c12 = lerpColor(c12, fillet, 0.24f)
+        }
+        if (downLiq && rightLiq && downIdx >= 0 && rightIdx >= 0) {
+            val fillet = lerpColor(cellColorBuffer[downIdx], cellColorBuffer[rightIdx], 0.5f)
+            c22 = lerpColor(c22, fillet, 0.74f)
+            c21 = lerpColor(c21, fillet, 0.24f)
+            c12 = lerpColor(c12, fillet, 0.24f)
+        }
+
+        // Subtle anti-aliased surface soften right above a flat liquid pool
+        if (downLiq && !leftLiq && !rightLiq && downIdx >= 0) {
+            val surf = lerpColor(black, cellColorBuffer[downIdx], 0.14f)
+            c02 = surf; c12 = surf; c22 = surf
+        }
+
+        val o0 = outYBase * rw + outXBase
+        val o1 = o0 + rw
+        val o2 = o1 + rw
+        pixelBuffer[o0] = c00; pixelBuffer[o0 + 1] = c10; pixelBuffer[o0 + 2] = c20
+        pixelBuffer[o1] = c01; pixelBuffer[o1 + 1] = c11; pixelBuffer[o1 + 2] = c21
+        pixelBuffer[o2] = c02; pixelBuffer[o2 + 1] = c12; pixelBuffer[o2 + 2] = c22
+    }
+
+    private fun renderLiquidSubPixels(
+        outXBase: Int,
+        outYBase: Int,
+        rw: Int,
+        mat: MaterialType,
+        c: Int,
+        upIdx: Int,
+        downIdx: Int,
+        leftIdx: Int,
+        rightIdx: Int,
+        upMat: MaterialType,
+        downMat: MaterialType,
+        leftMat: MaterialType,
+        rightMat: MaterialType
+    ) {
+        val black = 0xFF000000.toInt()
+        val hasTop = upMat.phase == PhaseState.LIQUID || upMat.phase == PhaseState.SOLID
+        val hasBottom = downMat.phase == PhaseState.LIQUID || downMat.phase == PhaseState.SOLID
+        val hasLeft = leftMat.phase == PhaseState.LIQUID || leftMat.phase == PhaseState.SOLID
+        val hasRight = rightMat.phase == PhaseState.LIQUID || rightMat.phase == PhaseState.SOLID
+
+        var c00 = c; var c10 = c; var c20 = c
+        var c01 = c; val c11 = c; var c21 = c
+        var c02 = c; var c12 = c; var c22 = c
+
+        // Blend internal edges gently with neighboring liquid cells to erase grid lines
+        if (upMat.phase == PhaseState.LIQUID && upIdx >= 0) {
+            val blend = lerpColor(c, cellColorBuffer[upIdx], 0.35f)
+            c00 = blend; c10 = blend; c20 = blend
+        }
+        if (downMat.phase == PhaseState.LIQUID && downIdx >= 0) {
+            val blend = lerpColor(c, cellColorBuffer[downIdx], 0.35f)
+            c02 = blend; c12 = blend; c22 = blend
+        }
+        if (leftMat.phase == PhaseState.LIQUID && leftIdx >= 0) {
+            val blend = lerpColor(c, cellColorBuffer[leftIdx], 0.35f)
+            c00 = lerpColor(c00, blend, 0.5f); c01 = blend; c02 = lerpColor(c02, blend, 0.5f)
+        }
+        if (rightMat.phase == PhaseState.LIQUID && rightIdx >= 0) {
+            val blend = lerpColor(c, cellColorBuffer[rightIdx], 0.35f)
+            c20 = lerpColor(c20, blend, 0.5f); c21 = blend; c22 = lerpColor(c22, blend, 0.5f)
+        }
+
+        // Specular surface highlight on exposed liquid top
+        if (!hasTop) {
+            val shine = lerpColor(c, mat.accentColor, 0.38f)
+            c00 = shine; c10 = shine; c20 = shine
+        }
+
+        // Round off exposed outer corners so droplets & wave crests are smooth curves, never boxy squares!
+        if (!hasTop && !hasLeft) c00 = lerpColor(black, c00, 0.14f)
+        if (!hasTop && !hasRight) c20 = lerpColor(black, c20, 0.14f)
+        if (!hasBottom && !hasLeft) c02 = lerpColor(black, c02, 0.14f)
+        if (!hasBottom && !hasRight) c22 = lerpColor(black, c22, 0.14f)
+
+        // Taper isolated 1-cell falling beads into sleek round drops
+        if (!hasTop && !hasBottom && !hasLeft && !hasRight) {
+            c00 = black; c20 = black; c02 = black; c22 = black
+            c10 = lerpColor(black, c10, 0.72f)
+            c01 = lerpColor(black, c01, 0.72f)
+            c21 = lerpColor(black, c21, 0.72f)
+            c12 = lerpColor(black, c12, 0.72f)
+        } else if (!hasLeft && !hasRight) {
+            // Sleek narrow stream side feathering
+            c01 = lerpColor(black, c01, 0.85f)
+            c21 = lerpColor(black, c21, 0.85f)
+        }
+
+        val o0 = outYBase * rw + outXBase
+        val o1 = o0 + rw
+        val o2 = o1 + rw
+        pixelBuffer[o0] = c00; pixelBuffer[o0 + 1] = c10; pixelBuffer[o0 + 2] = c20
+        pixelBuffer[o1] = c01; pixelBuffer[o1 + 1] = c11; pixelBuffer[o1 + 2] = c21
+        pixelBuffer[o2] = c02; pixelBuffer[o2 + 1] = c12; pixelBuffer[o2 + 2] = c22
+    }
+
+    private fun renderGasOrFlameSubPixels(
+        outXBase: Int,
+        outYBase: Int,
+        rw: Int,
+        c: Int,
+        isFlame: Boolean,
+        upMat: MaterialType,
+        downMat: MaterialType,
+        leftMat: MaterialType,
+        rightMat: MaterialType
+    ) {
+        val black = 0xFF000000.toInt()
+        val hasTop = upMat != MaterialType.EMPTY
+        val hasBottom = downMat != MaterialType.EMPTY
+        val hasLeft = leftMat != MaterialType.EMPTY
+        val hasRight = rightMat != MaterialType.EMPTY
+
+        val edgeAlpha = if (isFlame) 0.72f else 0.58f
+        val cornerAlpha = if (isFlame) 0.24f else 0.15f
+
+        val c00 = if (!hasTop && !hasLeft) lerpColor(black, c, cornerAlpha) else if (!hasTop || !hasLeft) lerpColor(black, c, edgeAlpha) else c
+        val c10 = if (!hasTop) lerpColor(black, c, edgeAlpha) else c
+        val c20 = if (!hasTop && !hasRight) lerpColor(black, c, cornerAlpha) else if (!hasTop || !hasRight) lerpColor(black, c, edgeAlpha) else c
+        val c01 = if (!hasLeft) lerpColor(black, c, edgeAlpha) else c
+        val c11 = c
+        val c21 = if (!hasRight) lerpColor(black, c, edgeAlpha) else c
+        val c02 = if (!hasBottom && !hasLeft) lerpColor(black, c, cornerAlpha) else if (!hasBottom || !hasLeft) lerpColor(black, c, edgeAlpha) else c
+        val c12 = if (!hasBottom) lerpColor(black, c, edgeAlpha) else c
+        val c22 = if (!hasBottom && !hasRight) lerpColor(black, c, cornerAlpha) else if (!hasBottom || !hasRight) lerpColor(black, c, edgeAlpha) else c
+
+        val o0 = outYBase * rw + outXBase
+        val o1 = o0 + rw
+        val o2 = o1 + rw
+        pixelBuffer[o0] = c00; pixelBuffer[o0 + 1] = c10; pixelBuffer[o0 + 2] = c20
+        pixelBuffer[o1] = c01; pixelBuffer[o1 + 1] = c11; pixelBuffer[o1 + 2] = c21
+        pixelBuffer[o2] = c02; pixelBuffer[o2 + 1] = c12; pixelBuffer[o2 + 2] = c22
     }
 
     private fun renderMaterialArgb(mat: MaterialType, x: Int, y: Int, idx: Int): Int {

@@ -134,7 +134,7 @@ fun SimulationCanvas(
                 image = imageBitmap,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = FilterQuality.Low
+                filterQuality = FilterQuality.Medium
             )
 
             pointerCell?.let { (gx, gy) ->
