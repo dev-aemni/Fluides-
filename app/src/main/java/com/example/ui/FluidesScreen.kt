@@ -30,16 +30,20 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,9 +83,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
+import com.example.ui.components.AutoPourMixSheet
+import com.example.ui.components.AutoPowderMixSheet
 import com.example.ui.components.ClearPageWarningDialog
 import com.example.ui.components.CreatePageDialog
+import com.example.ui.components.CustomFuelDesignerSheet
 import com.example.ui.components.DeletePageWarningDialog
 import com.example.ui.components.EditPageDialog
 import com.example.ui.components.MaterialPaletteSheet
@@ -260,6 +268,30 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                                 )
                             }
                             DropdownMenuItem(
+                                text = { Text("Auto-Pour Fluids (mL)") },
+                                leadingIcon = { Icon(Icons.Rounded.Science, contentDescription = null) },
+                                onClick = {
+                                    viewModel.setAutoPourSheetVisible(true)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Auto Powder Mix (Recipes)") },
+                                leadingIcon = { Icon(Icons.Rounded.Grain, contentDescription = null) },
+                                onClick = {
+                                    viewModel.setAutoPowderMixSheetVisible(true)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Custom Fuel Designer") },
+                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                                onClick = {
+                                    viewModel.setCustomFuelSheetVisible(true)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(if (state.thermalVision) "IR Thermal: ON" else "IR Thermal: OFF") },
                                 leadingIcon = { Icon(Icons.Rounded.Thermostat, contentDescription = null) },
                                 onClick = {
@@ -337,6 +369,8 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                             activePourMaterial = state.activePourMaterial,
                             onStroke = viewModel::onCanvasStroke,
                             onDismissProbe = viewModel::dismissProbe,
+                            autoPourStatusText = state.autoPourStatusText,
+                            onStopAutoPour = viewModel::stopAutoPourMix,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -353,7 +387,10 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                         ) {
                             QuickMaterialStrip(
                                 selectedMaterial = state.selectedMaterial,
+                                selectedCategory = state.selectedQuickCategory,
                                 toolMode = state.toolMode,
+                                customFuelsVersion = state.customFuelsVersion,
+                                onSelectCategory = viewModel::selectQuickCategory,
                                 onSelectMaterial = viewModel::selectMaterial,
                                 onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
                             )
@@ -361,6 +398,7 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                                 state = state,
                                 onSelectTool = viewModel::setToolMode,
                                 onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
+                                onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
                                 onSelectRadius = viewModel::setBrushRadius,
                                 onInspectSelected = { viewModel.inspectMaterialInfo(state.selectedMaterial) },
                                 onRequestClear = viewModel::requestClearPage
@@ -393,6 +431,8 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                             activePourMaterial = state.activePourMaterial,
                             onStroke = viewModel::onCanvasStroke,
                             onDismissProbe = viewModel::dismissProbe,
+                            autoPourStatusText = state.autoPourStatusText,
+                            onStopAutoPour = viewModel::stopAutoPourMix,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -409,7 +449,10 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                         ) {
                             QuickMaterialStrip(
                                 selectedMaterial = state.selectedMaterial,
+                                selectedCategory = state.selectedQuickCategory,
                                 toolMode = state.toolMode,
+                                customFuelsVersion = state.customFuelsVersion,
+                                onSelectCategory = viewModel::selectQuickCategory,
                                 onSelectMaterial = viewModel::selectMaterial,
                                 onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
                             )
@@ -417,6 +460,7 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                                 state = state,
                                 onSelectTool = viewModel::setToolMode,
                                 onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
+                                onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
                                 onSelectRadius = viewModel::setBrushRadius,
                                 onInspectSelected = { viewModel.inspectMaterialInfo(state.selectedMaterial) },
                                 onRequestClear = viewModel::requestClearPage
@@ -493,42 +537,101 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
             onDismiss = { viewModel.inspectMaterialInfo(null) }
         )
     }
+
+    if (state.showAutoPourSheet) {
+        AutoPourMixSheet(
+            onStartAutoPour = viewModel::startAutoPourMix,
+            onDismiss = { viewModel.setAutoPourSheetVisible(false) }
+        )
+    }
+
+    if (state.showAutoPowderMixSheet) {
+        AutoPowderMixSheet(
+            onStartAutoPowderMix = viewModel::startAutoPowderMix,
+            onDismiss = { viewModel.setAutoPowderMixSheetVisible(false) }
+        )
+    }
+
+    if (state.showCustomFuelSheet) {
+        CustomFuelDesignerSheet(
+            onSaveCustomFuel = viewModel::saveCustomFuel,
+            onDismiss = { viewModel.setCustomFuelSheetVisible(false) }
+        )
+    }
 }
 
 @Composable
 private fun QuickMaterialStrip(
     selectedMaterial: MaterialType,
+    selectedCategory: MaterialCategory?,
     toolMode: ToolMode,
+    customFuelsVersion: Int,
+    onSelectCategory: (MaterialCategory?) -> Unit,
     onSelectMaterial: (MaterialType) -> Unit,
     onOpenAllMaterials: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val quickList = remember {
+    var showCategoryMenu by remember { mutableStateOf(false) }
+    val allOrdered = remember {
         listOf(
+            // Thermal & Sparks
             MaterialType.FIRE,
-            MaterialType.WATER,
-            MaterialType.KEROSENE,
-            MaterialType.METHANOL,
-            MaterialType.HYDROX,
-            MaterialType.CRUDE_OIL,
-            MaterialType.PETROL,
-            MaterialType.DIESEL,
-            MaterialType.MERCURY,
-            MaterialType.ETHANOL,
-            MaterialType.NAPALM,
-            MaterialType.LIQUID_PROPANE,
-            MaterialType.GLYCERIN,
-            MaterialType.BUNKER_OIL,
-            MaterialType.SUPERFLUID_HE,
+            MaterialType.SPARK,
+            MaterialType.TORCH,
             MaterialType.LAVA,
+            // Base & Metal Powders
+            MaterialType.SAND,
+            MaterialType.ALUMINUM_DUST,
+            MaterialType.MAGNESIUM_GRAIN,
+            MaterialType.SULFUR_POWDER,
+            MaterialType.CHARCOAL_DUST,
+            MaterialType.COPPER_SALT,
+            MaterialType.WOOD_DUST,
+            MaterialType.COAL_DUST,
+            MaterialType.ASH,
+            // Reactive & Craft Powders
+            MaterialType.BLAST_POWDER,
+            MaterialType.SPARKLER_DUST,
+            MaterialType.THERMITE,
+            MaterialType.FLASH_POWDER,
+            MaterialType.SMOKE_FLARE,
+            // Oxidisers
+            MaterialType.OXIDISER_SALT,
+            MaterialType.IRON_OXIDE,
             MaterialType.LOX,
-            MaterialType.HYDRAZINE,
+            MaterialType.HYDROX,
             MaterialType.PEROXIDE,
             MaterialType.NITROMETHANE,
-            MaterialType.LIQUID_METHANE,
-            MaterialType.LIQUID_NITROGEN,
             MaterialType.NITRIC_ACID,
-            MaterialType.TORCH,
+            // Fuels & Oils
+            MaterialType.KEROSENE,
+            MaterialType.METHANOL,
+            MaterialType.ETHANOL,
+            MaterialType.PETROL,
+            MaterialType.DIESEL,
+            MaterialType.CRUDE_OIL,
+            MaterialType.JET_FUEL,
+            MaterialType.BIODIESEL,
+            MaterialType.MOTOR_OIL,
+            MaterialType.TURPENTINE,
+            MaterialType.AVGAS,
+            MaterialType.HYDRAZINE,
+            MaterialType.NAPALM,
+            MaterialType.LIQUID_PROPANE,
+            MaterialType.LIQUID_METHANE,
+            MaterialType.BUNKER_OIL,
+            // Coolants & Heavy Fluids
+            MaterialType.WATER,
+            MaterialType.LIQUID_NITROGEN,
+            MaterialType.SUPERFLUID_HE,
+            MaterialType.MERCURY,
+            MaterialType.GLYCERIN,
+            // Custom Fuels
+            MaterialType.CUSTOM_FUEL_1,
+            MaterialType.CUSTOM_FUEL_2,
+            MaterialType.CUSTOM_FUEL_3,
+            MaterialType.CUSTOM_FUEL_4,
+            // Walls & Solids
             MaterialType.BASALT,
             MaterialType.STEEL,
             MaterialType.GLASS,
@@ -536,11 +639,66 @@ private fun QuickMaterialStrip(
         )
     }
 
+    val quickList = remember(selectedCategory) {
+        if (selectedCategory == null) allOrdered
+        else allOrdered.filter { it.category == selectedCategory }
+    }
+
+    val categoryOptions = remember {
+        listOf<Pair<MaterialCategory?, String>>(
+            null to "All Lists",
+            MaterialCategory.POWDERS_BASE to "Base Powders",
+            MaterialCategory.POWDERS_REACTIVE to "Craft Powders",
+            MaterialCategory.FUELS to "Fuels & Oils",
+            MaterialCategory.OXIDISERS to "Oxidisers",
+            MaterialCategory.COOLANTS to "Coolants",
+            MaterialCategory.THERMAL to "Fire & Sparks",
+            MaterialCategory.SOLIDS to "Solids",
+            MaterialCategory.CUSTOM_FUELS to "Custom Fuels"
+        )
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.fillMaxWidth()
     ) {
+        Box {
+            val activeLabel = categoryOptions.firstOrNull { it.first == selectedCategory }?.second ?: "All"
+            FilterChip(
+                selected = selectedCategory != null,
+                onClick = { showCategoryMenu = true },
+                label = { Text(activeLabel, maxLines = 1) },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDropDown,
+                        contentDescription = "Filter category",
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                modifier = Modifier.testTag("quick_category_filter_button")
+            )
+            DropdownMenu(
+                expanded = showCategoryMenu,
+                onDismissRequest = { showCategoryMenu = false }
+            ) {
+                categoryOptions.forEach { (cat, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        trailingIcon = {
+                            if (selectedCategory == cat) {
+                                Icon(Icons.Rounded.Check, contentDescription = null)
+                            }
+                        },
+                        onClick = {
+                            onSelectCategory(cat)
+                            showCategoryMenu = false
+                        }
+                    )
+                }
+            }
+        }
+
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
@@ -548,12 +706,18 @@ private fun QuickMaterialStrip(
         ) {
             items(quickList, key = { it.name }) { mat ->
                 val isSelected = mat == selectedMaterial && toolMode == ToolMode.PEN
+                val labelText = remember(mat, customFuelsVersion) {
+                    mat.effectiveDisplayName().substringBefore(" (")
+                }
+                val swatchColor = remember(mat, customFuelsVersion) {
+                    mat.composeBaseColor
+                }
                 FilterChip(
                     selected = isSelected,
                     onClick = { onSelectMaterial(mat) },
                     label = {
                         Text(
-                            text = mat.displayName.substringBefore(" ("),
+                            text = labelText,
                             maxLines = 1
                         )
                     },
@@ -562,7 +726,7 @@ private fun QuickMaterialStrip(
                             modifier = Modifier
                                 .size(12.dp)
                                 .clip(CircleShape)
-                                .background(mat.composeBaseColor)
+                                .background(swatchColor)
                                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         )
                     },
@@ -573,14 +737,14 @@ private fun QuickMaterialStrip(
 
         FilledTonalButton(
             onClick = onOpenAllMaterials,
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp),
             modifier = Modifier
                 .height(40.dp)
                 .testTag("all_materials_button")
         ) {
             Icon(
                 imageVector = Icons.Rounded.Layers,
-                contentDescription = "All fluids",
+                contentDescription = "All materials",
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(4.dp))
@@ -594,6 +758,7 @@ private fun NativeToolPanel(
     state: FluidesUiState,
     onSelectTool: (ToolMode) -> Unit,
     onQuickFlame: () -> Unit,
+    onOpenPowderMix: () -> Unit,
     onSelectRadius: (Int) -> Unit,
     onInspectSelected: () -> Unit,
     onRequestClear: () -> Unit,
@@ -631,6 +796,23 @@ private fun NativeToolPanel(
                         Text(mode.label, maxLines = 1)
                     }
                 }
+            }
+
+            // Dedicated 1-tap Auto Powder Mix tool button!
+            FilledTonalIconButton(
+                onClick = onOpenPowderMix,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("auto_powder_mix_shortcut_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Grain,
+                    contentDescription = "Auto Powder Mix"
+                )
             }
 
             // Dedicated 1-tap Flame shortcut right in the tool dock!

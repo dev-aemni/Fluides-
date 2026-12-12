@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AssistChip
@@ -74,7 +75,9 @@ fun SimulationCanvas(
     activePourMaterial: MaterialType?,
     onStroke: (fromX: Int, fromY: Int, toX: Int, toY: Int, isNewStroke: Boolean) -> Unit,
     onDismissProbe: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    autoPourStatusText: String? = null,
+    onStopAutoPour: () -> Unit = {}
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -134,7 +137,7 @@ fun SimulationCanvas(
                 image = imageBitmap,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = FilterQuality.Medium
+                filterQuality = FilterQuality.Low
             )
 
             pointerCell?.let { (gx, gy) ->
@@ -233,10 +236,52 @@ fun SimulationCanvas(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "+$formattedVolume • ${pouredMat.displayName.substringBefore(" (")}",
+                            text = "+$formattedVolume • ${pouredMat.effectiveDisplayName().substringBefore(" (")}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = autoPourStatusText != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                    tonalElevation = 4.dp,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.testTag("autopour_status_pill")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Science,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = autoPourStatusText ?: "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        IconButton(
+                            onClick = onStopAutoPour,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Stop auto-pour",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -267,13 +312,13 @@ fun SimulationCanvas(
                     Column {
                         val burningText = if (sample.isBurning) " • BURNING" else ""
                         Text(
-                            text = "${sample.material.displayName} (${sample.material.formula})",
+                            text = "${sample.material.effectiveDisplayName()} (${sample.material.effectiveFormula()})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         val tempInt = if (sample.temperatureC.isFinite()) sample.temperatureC.roundToInt() else 22
                         Text(
-                            text = "${tempInt}°C • ${sample.material.density} g/cm³$burningText",
+                            text = "${tempInt}°C • ${sample.material.effectiveDensity()} g/cm³$burningText",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

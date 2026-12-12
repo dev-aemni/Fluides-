@@ -1,7 +1,10 @@
 package com.example
 
+import com.example.simulation.CustomFuelRegistry
+import com.example.simulation.CustomFuelSpec
 import com.example.simulation.FluidEngine
 import com.example.simulation.MaterialType
+import com.example.simulation.MiscibilityGroup
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -368,10 +371,8 @@ class FluidEngineTest {
     }
 
     @Test
-    fun threeXSubPixelRendererRoundsDropletsAndFillsConcaveWaveMeniscus() {
+    fun twoXSubPixelRendererRoundsCornersAndFillsConcaveWaveMeniscus() {
         val engine = FluidEngine(width = 12, height = 12)
-        // Isolated single water droplet at (5, 5)
-        engine.types[5 * 12 + 5] = MaterialType.WATER.id
         // Stair-step pool at (2, 9), (2, 10), (3, 10) -> (3, 9) is empty concave corner!
         engine.types[9 * 12 + 2] = MaterialType.WATER.id
         engine.types[10 * 12 + 2] = MaterialType.WATER.id
@@ -380,14 +381,325 @@ class FluidEngineTest {
         engine.renderPixels()
 
         val rw = engine.renderWidth
-        // Center sub-pixel of isolated droplet is bright blue, outer corner sub-pixel is black (rounded, not boxy)
-        val centerDrop = engine.pixelBuffer[(5 * 3 + 1) * rw + (5 * 3 + 1)]
-        val cornerDrop = engine.pixelBuffer[(5 * 3) * rw + (5 * 3)]
-        assertTrue("Isolated droplet center must be colored blue", (centerDrop and 0xFF) > 100)
-        assertTrue("Isolated droplet corner must be rounded to black", cornerDrop == 0xFF000000.toInt())
+        val s = FluidEngine.RENDER_SCALE
+        // Outer top-right corner of stair cell (2, 9) is rounded to pure black (crisp edge, zero fog)
+        val outerCorner = engine.pixelBuffer[(9 * s) * rw + (2 * s + 1)]
+        val innerBody = engine.pixelBuffer[(9 * s + 1) * rw + (2 * s)]
+        assertTrue("Outer stair corner should be rounded to black", outerCorner == 0xFF000000.toInt())
+        assertTrue("Inner stair body should be colored blue", (innerBody and 0xFF) > 100)
 
-        // Concave wave corner at EMPTY cell (3, 9) bottom-left sub-pixel (sx=0, sy=2) should have smooth meniscus fillet!
-        val meniscusFillet = engine.pixelBuffer[(9 * 3 + 2) * rw + (3 * 3)]
-        assertTrue("Concave wave corner should receive smooth meniscus fillet", (meniscusFillet and 0xFF) > 60)
+        // Concave wave corner at EMPTY cell (3, 9) bottom-left sub-pixel (sx=0, sy=1) gets smooth meniscus fillet
+        val meniscusFillet = engine.pixelBuffer[(9 * s + 1) * rw + (3 * s)]
+        assertTrue("Concave wave corner should receive smooth meniscus fillet", (meniscusFillet and 0xFF) > 100)
+    }
+
+    @Test
+    fun firePaintedDirectlyInsideKeroseneAndDieselIgnitesReliably() {
+        val engine = FluidEngine(width = 20, height = 24)
+        for (y in 12..21) {
+            engine.types[y * 20 + 4] = MaterialType.BASALT.id
+            engine.types[y * 20 + 15] = MaterialType.BASALT.id
+        }
+        for (x in 4..15) engine.types[21 * 20 + x] = MaterialType.BASALT.id
+
+        for (y in 15..20) {
+            for (x in 5..14) {
+                val idx = y * 20 + x
+                engine.types[idx] = if (x < 10) MaterialType.KEROSENE.id else MaterialType.DIESEL.id
+                engine.temps[idx] = 22f
+                engine.life[idx] = 100
+            }
+        }
+
+        // Put FIRE directly inside the submerged oil pools
+        engine.paintDisc(7, 18, 1, MaterialType.FIRE)
+        engine.paintDisc(12, 18, 1, MaterialType.FIRE)
+
+        repeat(8) { engine.step() }
+
+        val fireCount = countMaterial(engine, MaterialType.FIRE)
+        val anyBurning = (0 until engine.size).any { engine.burning[it] }
+        assertTrue("Putting fire directly inside Kerosene/Diesel must ignite oils (fire=$fireCount, burning=$anyBurning)", fireCount > 0 || anyBurning)
+    }
+
+    @Test
+    fun sandFormsGranularPowderConeWhileWaterLevelsFlat() {
+        val sandEngine = FluidEngine(width = 24, height = 24)
+        val waterEngine = FluidEngine(width = 24, height = 24)
+
+        sandEngine.paintDisc(12, 8, radius = 3, material = MaterialType.SAND)
+        waterEngine.paintDisc(12, 8, radius = 3, material = MaterialType.WATER)
+
+        repeat(45) {
+            sandEngine.step()
+            waterEngine.step()
+        }
+
+        // Water spreads flat along the bottom row
+        var waterBottomSpread = 0
+        for (x in 0 until waterEngine.width) {
+            if (waterEngine.types[23 * waterEngine.width + x] == MaterialType.WATER.id) {
+                waterBottomSpread++
+            }
+        }
+
+        // Sand stays stacked taller near x=12 instead of flattening to 1 row
+        var sandColumnAtCenter = 0
+        for (y in 0 until sandEngine.height) {
+            if (sandEngine.types[y * sandEngine.width + 12] == MaterialType.SAND.id) {
+                sandColumnAtCenter++
+            }
+        }
+        assertTrue("Water should spread wide and level flat (bottomSpread=$waterBottomSpread)", waterBottomSpread >= 10)
+        assertTrue("Sand should stack in a granular cone at center (centerHeight=$sandColumnAtCenter)", sandColumnAtCenter >= 2)
+    }
+
+    @Test
+    fun spawnDropCellPlacesFluidInVacuumAndCustomFuelOverridesWork() {
+        val engine = FluidEngine(width = 16, height = 16)
+        assertTrue(engine.spawnDropCell(8, 3, MaterialType.JET_FUEL, initVx = 0.1f, initVy = 0.8f))
+        assertTrue(engine.types[3 * 16 + 8] == MaterialType.JET_FUEL.id)
+
+        val custom = CustomFuelSpec(
+            slotId = 43,
+            name = "AeroHyper",
+            formula = "AH-99",
+            baseColor = 0xFF00BCD4.toInt(),
+            accentColor = 0xFF80DEEA.toInt(),
+            density = 1.45f,
+            viscosity = 2,
+            flashPointC = 10f,
+            autoIgnitionC = 190f,
+            boilingPointC = 130f,
+            combustionTempC = 1900f,
+            burnRatePerTick = 0.25f,
+            flameColorStyle = 3,
+            miscibility = MiscibilityGroup.AMPHIPHILIC,
+            producesSmoke = false,
+            isOxidizer = true
+        )
+        CustomFuelRegistry.updateSpec(null, custom)
+        assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveDisplayName() == "AeroHyper")
+        assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveDensity() == 1.45f)
+        assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveFlameColorStyle() == 3.toByte())
+    }
+
+    @Test
+    fun allPowderRecipesSumTo100AndPowdersHaveGranularPhase() {
+        val powders = listOf(
+            MaterialType.ALUMINUM_DUST,
+            MaterialType.MAGNESIUM_GRAIN,
+            MaterialType.SAND,
+            MaterialType.SULFUR_POWDER,
+            MaterialType.CHARCOAL_DUST,
+            MaterialType.OXIDISER_SALT,
+            MaterialType.BLAST_POWDER,
+            MaterialType.SPARKLER_DUST,
+            MaterialType.IRON_OXIDE,
+            MaterialType.THERMITE,
+            MaterialType.FLASH_POWDER,
+            MaterialType.COPPER_SALT,
+            MaterialType.SMOKE_FLARE
+        )
+        for (p in powders) {
+            assertTrue("${p.name} should be POWDER phase", p.phase == com.example.simulation.PhaseState.POWDER)
+        }
+        for (recipe in com.example.simulation.PowderRecipeRegistry.recipes) {
+            val totalPct = recipe.ingredients.sumOf { it.ratioPercent }
+            assertTrue("Recipe ${recipe.name} ratios should sum to 100%, got $totalPct", totalPct == 100)
+        }
+    }
+
+    @Test
+    fun sandFusesIntoGlassUnderExtremeHeat() {
+        val engine = FluidEngine(width = 16, height = 16)
+        val idx = 10 * 16 + 8
+        engine.types[idx] = MaterialType.SAND.id
+        engine.temps[idx] = 1600f
+        engine.types[11 * 16 + 8] = MaterialType.BASALT.id
+        engine.temps[11 * 16 + 8] = 1600f
+
+        engine.step()
+
+        assertTrue(
+            "Sand at 1600°C should fuse into Glass",
+            countMaterial(engine, MaterialType.GLASS) >= 1
+        )
+    }
+
+    @Test
+    fun sparklerDustSpraysBallisticSparksInsteadOfBlastingPile() {
+        val engine = FluidEngine(width = 24, height = 28)
+        for (x in 8..15) {
+            engine.types[24 * 24 + x] = MaterialType.BASALT.id
+        }
+        for (y in 21..23) {
+            for (x in 10..13) {
+                val idx = y * 24 + x
+                engine.types[idx] = MaterialType.SPARKLER_DUST.id
+                engine.temps[idx] = if (y == 21) 520f else 22f
+                engine.life[idx] = 100
+            }
+        }
+        engine.paintDisc(11, 20, 1, MaterialType.FIRE)
+
+        var sawSparks = false
+        repeat(15) {
+            engine.step()
+            if (countMaterial(engine, MaterialType.SPARK) > 0) {
+                sawSparks = true
+            }
+        }
+        assertTrue("Sparkler Dust should spray ballistic SPARK particles when ignited", sawSparks)
+        assertTrue("Sparkler Dust should burn smoothly as a fountain rather than vanishing in 1 tick", countMaterial(engine, MaterialType.SPARKLER_DUST) >= 4)
+    }
+
+    @Test
+    fun blastPowderDetonatesDryWithShockwaveAndStaysInertWhenWet() {
+        // 1. Dry Blast Powder triggers shockwave + sparks
+        val dryEngine = FluidEngine(width = 24, height = 24)
+        for (x in 6..17) dryEngine.types[20 * 24 + x] = MaterialType.BASALT.id
+        for (x in 10..13) {
+            val idx = 19 * 24 + x
+            dryEngine.types[idx] = MaterialType.BLAST_POWDER.id
+            dryEngine.temps[idx] = 480f
+            dryEngine.life[idx] = 100
+        }
+        // Place nearby loose sand to observe shockwave impulse
+        val sandIdx = 18 * 24 + 8
+        dryEngine.types[sandIdx] = MaterialType.SAND.id
+        dryEngine.temps[sandIdx] = 22f
+        dryEngine.life[sandIdx] = 100
+
+        var sawReaction = false
+        repeat(18) {
+            dryEngine.step()
+            if (countMaterial(dryEngine, MaterialType.SPARK) > 0 || countMaterial(dryEngine, MaterialType.FIRE) > 0) {
+                sawReaction = true
+            }
+        }
+        assertTrue("Dry Blast Powder should ignite and release sparks/fire", sawReaction)
+        assertTrue("Dry Blast Powder pile should be consumed cleanly", countMaterial(dryEngine, MaterialType.BLAST_POWDER) < 4)
+
+        // 2. Wet Blast Powder (adjacent to Water inside a basin) stays inert
+        val wetEngine = FluidEngine(width = 16, height = 16)
+        for (y in 9..12) {
+            wetEngine.types[y * 16 + 5] = MaterialType.BASALT.id
+            wetEngine.types[y * 16 + 10] = MaterialType.BASALT.id
+        }
+        for (x in 5..10) wetEngine.types[12 * 16 + x] = MaterialType.BASALT.id
+        val bpIdx = 11 * 16 + 7
+        wetEngine.types[bpIdx] = MaterialType.BLAST_POWDER.id
+        wetEngine.temps[bpIdx] = 320f
+        wetEngine.life[bpIdx] = 100
+        wetEngine.types[11 * 16 + 8] = MaterialType.WATER.id
+        wetEngine.temps[11 * 16 + 8] = 22f
+        wetEngine.types[11 * 16 + 6] = MaterialType.WATER.id
+        wetEngine.temps[11 * 16 + 6] = 22f
+
+        repeat(6) { wetEngine.step() }
+        assertTrue("Wet Blast Powder adjacent to water must not ignite", !wetEngine.burning[bpIdx])
+    }
+
+    @Test
+    fun magnesiumGrainBurnsWithIntenseWhiteGlow() {
+        val engine = FluidEngine(width = 20, height = 24)
+        for (x in 6..13) engine.types[20 * 20 + x] = MaterialType.BASALT.id
+        for (y in 18..19) {
+            for (x in 9..10) {
+                val idx = y * 20 + x
+                engine.types[idx] = MaterialType.MAGNESIUM_GRAIN.id
+                engine.temps[idx] = 700f
+                engine.life[idx] = 100
+            }
+        }
+
+        var sawWhiteGlowStyle = false
+        repeat(12) {
+            engine.step()
+            for (i in 0 until engine.size) {
+                val m = engine.types[i]
+                if ((m == MaterialType.FIRE.id || m == MaterialType.SPARK.id) && engine.flameStyle[i].toInt() == 7) {
+                    sawWhiteGlowStyle = true
+                }
+            }
+        }
+        assertTrue("Magnesium Grain must reach intense heat (>2000°C)", engine.maxTempC >= 2000f)
+        assertTrue("Magnesium Grain must emit intense white-glow fire/sparks (style 7)", sawWhiteGlowStyle)
+    }
+
+    @Test
+    fun powderCraftingCombinesBaseIngredientsIntoBlastPowderAndThermite() {
+        val engine = FluidEngine(width = 16, height = 16)
+        engine.autoCraftEnabled = true
+        for (x in 4..12) engine.types[12 * 16 + x] = MaterialType.BASALT.id
+
+        // Place Oxidiser Salt + Charcoal Dust + Sulfur Powder settled together
+        engine.types[11 * 16 + 5] = MaterialType.OXIDISER_SALT.id
+        engine.types[11 * 16 + 6] = MaterialType.CHARCOAL_DUST.id
+        engine.types[11 * 16 + 7] = MaterialType.SULFUR_POWDER.id
+        for (x in 5..7) {
+            engine.life[11 * 16 + x] = 84
+            engine.temps[11 * 16 + x] = 22f
+        }
+
+        // Place Iron Oxide + Aluminum Dust separately on the right
+        engine.types[11 * 16 + 10] = MaterialType.IRON_OXIDE.id
+        engine.types[11 * 16 + 11] = MaterialType.ALUMINUM_DUST.id
+        for (x in 10..11) {
+            engine.life[11 * 16 + x] = 84
+            engine.temps[11 * 16 + x] = 22f
+        }
+
+        repeat(20) { engine.step() }
+
+        assertTrue(
+            "Oxidiser + Charcoal + Sulfur should craft into Blast Powder",
+            countMaterial(engine, MaterialType.BLAST_POWDER) >= 1
+        )
+        assertTrue(
+            "Iron Oxide + Aluminum Dust should craft into Thermite",
+            countMaterial(engine, MaterialType.THERMITE) >= 1
+        )
+    }
+
+    @Test
+    fun lightPowdersFloatUpwardThroughDenserWaterByBuoyancy() {
+        val engine = FluidEngine(width = 16, height = 24)
+        for (y in 8..20) {
+            engine.types[y * 16 + 5] = MaterialType.BASALT.id
+            engine.types[y * 16 + 10] = MaterialType.BASALT.id
+        }
+        for (x in 5..10) engine.types[20 * 16 + x] = MaterialType.BASALT.id
+
+        for (y in 12..19) {
+            for (x in 6..9) {
+                val idx = y * 16 + x
+                val isBottomCharcoal = y >= 18
+                engine.types[idx] = if (isBottomCharcoal) MaterialType.CHARCOAL_DUST.id else MaterialType.WATER.id
+                engine.temps[idx] = 22f
+                engine.life[idx] = 100
+            }
+        }
+
+        repeat(60) { engine.step() }
+
+        var charcoalY = 0
+        var charcoalCount = 0
+        var waterY = 0
+        var waterCount = 0
+        for (y in 0 until engine.height) {
+            for (x in 0 until engine.width) {
+                when (engine.types[y * engine.width + x]) {
+                    MaterialType.CHARCOAL_DUST.id -> { charcoalY += y; charcoalCount++ }
+                    MaterialType.WATER.id -> { waterY += y; waterCount++ }
+                }
+            }
+        }
+        assertTrue(charcoalCount > 0 && waterCount > 0)
+        val avgCharcoalY = charcoalY.toFloat() / charcoalCount
+        val avgWaterY = waterY.toFloat() / waterCount
+        assertTrue("Buoyant Charcoal Dust ($avgCharcoalY) should float above Water ($avgWaterY)", avgCharcoalY < avgWaterY)
     }
 }
+

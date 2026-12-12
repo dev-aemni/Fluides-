@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -30,6 +32,10 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,12 +56,19 @@ fun MaterialPaletteSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val categories = listOf(
-        MaterialCategory.FLUIDS,
-        MaterialCategory.ROCKET_OILS,
-        MaterialCategory.THERMAL,
-        MaterialCategory.SOLIDS
-    )
+    val categories = remember {
+        listOf(
+            MaterialCategory.POWDERS_BASE,
+            MaterialCategory.POWDERS_REACTIVE,
+            MaterialCategory.FUELS,
+            MaterialCategory.OXIDISERS,
+            MaterialCategory.COOLANTS,
+            MaterialCategory.CUSTOM_FUELS,
+            MaterialCategory.THERMAL,
+            MaterialCategory.SOLIDS
+        )
+    }
+    var selectedCategory by remember { mutableStateOf<MaterialCategory?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -68,24 +81,48 @@ fun MaterialPaletteSheet(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "Fluids, Propellants & Materials",
+                text = "Materials, Fuels & Powders",
                 style = MaterialTheme.typography.headlineSmall
             )
             Text(
-                text = "Select a substance for the Pen, or tap Info for thermodynamic properties.",
+                text = "Filter by category (Fuels, Oxidisers, Base/Reactive Powders) or tap Info for specs.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item(key = "cat_all") {
+                    FilterChip(
+                        selected = selectedCategory == null,
+                        onClick = { selectedCategory = null },
+                        label = { Text("All") },
+                        modifier = Modifier.testTag("palette_filter_all")
+                    )
+                }
+                items(categories, key = { it.name }) { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                        label = { Text(cat.label) },
+                        modifier = Modifier.testTag("palette_filter_${cat.name.lowercase()}")
+                    )
+                }
+            }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(480.dp)
+                    .height(450.dp)
             ) {
-                categories.forEach { category ->
+                val visibleCategories = if (selectedCategory != null) listOf(selectedCategory!!) else categories
+                visibleCategories.forEach { category ->
                     val mats = MaterialType.paletteMaterials.filter { it.category == category }
                     if (mats.isNotEmpty()) {
                         item(key = "header_${category.name}") {
@@ -118,7 +155,10 @@ private fun MaterialRowCard(
     onSelect: () -> Unit,
     onInspect: () -> Unit
 ) {
-    val flashStr = material.flashPointC?.let { "Flash ${it.roundToInt()}°C" } ?: "Non-flammable"
+    val flashStr = material.effectiveFlashPointC()?.let { "Flash ${it.roundToInt()}°C" } ?: "Non-flammable"
+    val effectiveName = material.effectiveDisplayName()
+    val effectiveFormula = material.effectiveFormula()
+    val effectiveDensity = material.effectiveDensity()
     OutlinedCard(
         onClick = onSelect,
         colors = CardDefaults.outlinedCardColors(
@@ -153,11 +193,11 @@ private fun MaterialRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = material.displayName,
+                        text = effectiveName,
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        text = material.formula,
+                        text = effectiveFormula,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -165,7 +205,7 @@ private fun MaterialRowCard(
             },
             supportingContent = {
                 Text(
-                    text = "ρ ${material.density} g/cm³ • ${material.defaultTempC.roundToInt()}°C • $flashStr",
+                    text = "ρ $effectiveDensity g/cm³ • ${material.defaultTempC.roundToInt()}°C • $flashStr",
                     style = MaterialTheme.typography.bodySmall
                 )
             },
@@ -187,7 +227,7 @@ private fun MaterialRowCard(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Info,
-                            contentDescription = "Inspect ${material.displayName} thermodynamics"
+                            contentDescription = "Inspect $effectiveName thermodynamics"
                         )
                     }
                 }

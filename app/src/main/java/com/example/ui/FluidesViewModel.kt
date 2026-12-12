@@ -14,10 +14,16 @@ import com.example.data.GridCodec
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.data.SimulationRepository
+import com.example.simulation.CustomFuelRegistry
+import com.example.simulation.CustomFuelSpec
 import com.example.simulation.FluidEngine
+import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
 import com.example.simulation.PhaseState
+import com.example.simulation.PowderRecipe
 import com.example.simulation.ProbeSample
+import com.example.ui.components.AutoPourItem
+import com.example.ui.components.formatFluidVolume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -68,10 +74,17 @@ data class FluidesUiState(
     val showCreatePageDialog: Boolean = false,
     val pageBeingEdited: SimulationPageEntity? = null,
     val pagePendingDelete: SimulationPageEntity? = null,
-    val inspectMaterial: MaterialType? = null
+    val inspectMaterial: MaterialType? = null,
+    val showAutoPourSheet: Boolean = false,
+    val showAutoPowderMixSheet: Boolean = false,
+    val showCustomFuelSheet: Boolean = false,
+    val selectedQuickCategory: MaterialCategory? = null,
+    val isAutoPouring: Boolean = false,
+    val autoPourStatusText: String? = null,
+    val customFuelsVersion: Int = 0
 )
 
-class FluidesViewModel @JvmOverloads constructor(
+class FluidesViewModel(
     application: Application
 ) : AndroidViewModel(application), SensorEventListener {
 
@@ -101,13 +114,20 @@ class FluidesViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(FluidesUiState())
     val uiState: StateFlow<FluidesUiState> = _uiState.asStateFlow()
     private var pourHideJob: Job? = null
+    private var autoPourJob: Job? = null
 
     private fun pxToMilliliters(px: Int): Int {
         if (px <= 0) return 0
         return ((px / 4.5f) * 1000.0f).roundToInt()
     }
 
+    private fun millilitersToPx(ml: Int): Int {
+        if (ml <= 0) return 0
+        return ((ml / 1000.0f) * 4.5f).roundToInt().coerceAtLeast(1)
+    }
+
     init {
+        CustomFuelRegistry.loadFromPrefs(application)
         registerGravitySensor()
         viewModelScope.launch {
             val seededId = withContext(Dispatchers.IO) {
@@ -171,9 +191,10 @@ class FluidesViewModel @JvmOverloads constructor(
             while (isActive) {
                 val state = _uiState.value
                 if (state.isRunning) {
+                    val frameStartNs = System.nanoTime()
                     val speed = state.speedMultiplier
                     val steps = if (speed < 1.0f) 1 else speed.toInt().coerceIn(1, 4)
-                    val frameDelayMs = if (speed < 1.0f) 46L else 22L
+                    val targetFrameMs = if (speed < 1.0f) 42L else 20L
 
                     val stats = withContext(Dispatchers.Default) {
                         synchronized(engineLock) {
@@ -212,7 +233,8 @@ class FluidesViewModel @JvmOverloads constructor(
                             frameTick = it.frameTick + 1L
                         )
                     }
-                    delay(frameDelayMs)
+                    val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
+                    delay((targetFrameMs - elapsedMs).coerceAtLeast(2L))
                 } else {
                     delay(50L)
                 }
@@ -432,6 +454,7 @@ class FluidesViewModel @JvmOverloads constructor(
 
     fun confirmClearPage() {
         pourHideJob?.cancel()
+        autoPourJob?.cancel()
         synchronized(engineLock) {
             engine.clear()
             engine.renderPixels()
@@ -441,6 +464,8 @@ class FluidesViewModel @JvmOverloads constructor(
         _uiState.update {
             it.copy(
                 showClearWarning = false,
+                isAutoPouring = false,
+                autoPourStatusText = null,
                 activeParticles = 0,
                 totalFluidMl = 0,
                 activePourPx = 0,
@@ -508,6 +533,249 @@ class FluidesViewModel @JvmOverloads constructor(
 
     fun inspectMaterialInfo(material: MaterialType?) {
         _uiState.update { it.copy(inspectMaterial = material) }
+    }
+
+    fun setAutoPourSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showAutoPourSheet = visible) }
+    }
+
+    fun setAutoPowderMixSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showAutoPowderMixSheet = visible) }
+    }
+
+    fun selectQuickCategory(category: MaterialCategory?) {
+        _uiState.update { it.copy(selectedQuickCategory = category) }
+    }
+
+    fun setCustomFuelSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showCustomFuelSheet = visible) }
+    }
+
+    fun saveCustomFuel(spec: CustomFuelSpec) {
+        CustomFuelRegistry.updateSpec(getApplication(), spec)
+        val equipped = MaterialType.fromId(spec.slotId)
+        _uiState.update {
+            it.copy(
+                customFuelsVersion = it.customFuelsVersion + 1,
+                selectedMaterial = if (equipped != MaterialType.EMPTY) equipped else it.selectedMaterial,
+                toolMode = ToolMode.PEN,
+                showCustomFuelSheet = false,
+                statusBanner = "Custom fuel \"${spec.name}\" saved & equipped"
+            )
+        }
+    }
+
+    fun stopAutoPourMix() {
+        autoPourJob?.cancel()
+        autoPourJob = null
+        _uiState.update {
+            it.copy(
+                isAutoPouring = false,
+                autoPourStatusText = null,
+                statusBanner = "Auto-Dispenser stopped"
+            )
+        }
+    }
+
+    fun startAutoPowderMix(recipe: PowderRecipe, totalGrains: Int, autoCraftOnMix: Boolean) {
+        val countTotal = totalGrains.coerceIn(40, 800)
+        val ingredients = recipe.ingredients
+        if (ingredients.isEmpty()) return
+
+        autoPourJob?.cancel()
+
+        // Exact proportional grain counts matching recipe percentages
+        val grainCounts = IntArray(ingredients.size)
+        var assigned = 0
+        for (i in ingredients.indices) {
+            val c = (countTotal * ingredients[i].ratioPercent) / 100
+            grainCounts[i] = c
+            assigned += c
+        }
+        var remainder = countTotal - assigned
+        var idx = 0
+        while (remainder > 0) {
+            grainCounts[idx % ingredients.size]++
+            remainder--
+            idx++
+        }
+
+        // Interleave grains using weighted Bresenham-like distribution so every scoop is uniformly blended!
+        val dropQueue = ArrayDeque<MaterialType>(countTotal)
+        val remaining = grainCounts.copyOf()
+        val accum = DoubleArray(ingredients.size)
+        var totalLeft = remaining.sum()
+        while (totalLeft > 0) {
+            var bestIdx = -1
+            var bestScore = -1.0
+            for (i in ingredients.indices) {
+                if (remaining[i] > 0) {
+                    accum[i] += ingredients[i].ratioPercent.toDouble()
+                    if (accum[i] > bestScore) {
+                        bestScore = accum[i]
+                        bestIdx = i
+                    }
+                }
+            }
+            if (bestIdx < 0) break
+            dropQueue.addLast(ingredients[bestIdx].material)
+            remaining[bestIdx]--
+            accum[bestIdx] -= 100.0
+            totalLeft--
+        }
+
+        _uiState.update {
+            it.copy(
+                showAutoPowderMixSheet = false,
+                isAutoPouring = true,
+                isRunning = true,
+                autoPourStatusText = "Mixing ${recipe.name} • $countTotal grains"
+            )
+        }
+
+        autoPourJob = viewModelScope.launch {
+            var sweepTick = 0
+            val centerX = engine.width / 2
+            while (isActive && dropQueue.isNotEmpty()) {
+                val batchSize = 12
+                synchronized(engineLock) {
+                    var placed = 0
+                    var attempts = 0
+                    while (placed < batchSize && dropQueue.isNotEmpty() && attempts < batchSize * 3) {
+                        attempts++
+                        val mat = dropQueue.first()
+                        val offsetX = ((attempts * 5 + sweepTick * 3) % 15) - 7
+                        val offsetY = 4 + (attempts % 4)
+                        val swirlVx = (offsetX * -0.045f) + if ((sweepTick and 1) == 0) 0.10f else -0.10f
+                        if (engine.spawnDropCell(
+                                x = centerX + offsetX,
+                                y = offsetY,
+                                material = mat,
+                                initVx = swirlVx,
+                                initVy = 0.78f,
+                                preventAutoCraft = !autoCraftOnMix
+                            )
+                        ) {
+                            dropQueue.removeFirst()
+                            placed++
+                        }
+                    }
+                }
+                sweepTick++
+                _uiState.update {
+                    it.copy(
+                        autoPourStatusText = if (dropQueue.isEmpty()) {
+                            "Settling ${recipe.name}..."
+                        } else {
+                            "Blending ${recipe.name} • ${dropQueue.size} grains left"
+                        },
+                        hasUnsavedChanges = true
+                    )
+                }
+                delay(24L)
+            }
+            _uiState.update {
+                it.copy(
+                    isAutoPouring = false,
+                    autoPourStatusText = null,
+                    hasUnsavedChanges = true,
+                    statusBanner = if (autoCraftOnMix) {
+                        "Auto-mixed & crafted ${recipe.name} ($countTotal grains)"
+                    } else {
+                        "Dispensed raw ${recipe.name} ratio ($countTotal grains)"
+                    }
+                )
+            }
+        }
+    }
+
+    fun startAutoPourMix(items: List<AutoPourItem>, preBlended: Boolean) {
+        val validItems = items.filter { it.amountMl > 0 }
+        if (validItems.isEmpty()) return
+
+        autoPourJob?.cancel()
+        val dropQueue = ArrayDeque<MaterialType>()
+        if (preBlended) {
+            val remaining = validItems.map { millilitersToPx(it.amountMl) }.toIntArray()
+            var totalRemaining = remaining.sum()
+            var cursor = 0
+            while (totalRemaining > 0) {
+                if (remaining[cursor] > 0) {
+                    dropQueue.addLast(validItems[cursor].material)
+                    remaining[cursor]--
+                    totalRemaining--
+                }
+                cursor = (cursor + 1) % validItems.size
+            }
+        } else {
+            validItems.forEach { item ->
+                val count = millilitersToPx(item.amountMl)
+                repeat(count) {
+                    dropQueue.addLast(item.material)
+                }
+            }
+        }
+
+        val totalBatchMl = validItems.sumOf { it.amountMl }
+        val totalCells = dropQueue.size.coerceAtLeast(1)
+
+        _uiState.update {
+            it.copy(
+                showAutoPourSheet = false,
+                isAutoPouring = true,
+                isRunning = true,
+                autoPourStatusText = "Auto-Pouring ${formatFluidVolume(totalBatchMl)}..."
+            )
+        }
+
+        autoPourJob = viewModelScope.launch {
+            var droppedSoFar = 0
+            var sweepTick = 0
+            val centerX = engine.width / 2
+            while (isActive && dropQueue.isNotEmpty()) {
+                val batchSize = 14
+                var currentMat: MaterialType? = null
+                synchronized(engineLock) {
+                    var placed = 0
+                    var attempts = 0
+                    while (placed < batchSize && dropQueue.isNotEmpty() && attempts < batchSize * 3) {
+                        attempts++
+                        val mat = dropQueue.first()
+                        currentMat = mat
+                        val offsetX = ((attempts * 5 + sweepTick * 3) % 13) - 6
+                        val offsetY = 4 + (attempts % 4)
+                        val swirlVx = (offsetX * -0.055f) + if ((sweepTick and 1) == 0) 0.14f else -0.14f
+                        if (engine.spawnDropCell(centerX + offsetX, offsetY, mat, swirlVx, 0.85f)) {
+                            dropQueue.removeFirst()
+                            placed++
+                            droppedSoFar++
+                        }
+                    }
+                }
+                sweepTick++
+                val remainingMl = pxToMilliliters(dropQueue.size)
+                val labelMat = currentMat?.effectiveDisplayName()?.substringBefore(" (") ?: "Mix"
+                _uiState.update {
+                    it.copy(
+                        autoPourStatusText = if (dropQueue.isEmpty()) {
+                            "Mixing ${formatFluidVolume(totalBatchMl)}..."
+                        } else {
+                            "Dropping $labelMat • ${formatFluidVolume(remainingMl)} left"
+                        },
+                        hasUnsavedChanges = true
+                    )
+                }
+                delay(24L)
+            }
+            _uiState.update {
+                it.copy(
+                    isAutoPouring = false,
+                    autoPourStatusText = null,
+                    hasUnsavedChanges = true,
+                    statusBanner = "Auto-poured ${formatFluidVolume(totalBatchMl)} ($totalCells px)"
+                )
+            }
+        }
     }
 
     fun selectPage(page: SimulationPageEntity) {
@@ -666,12 +934,15 @@ class FluidesViewModel @JvmOverloads constructor(
             }
         }
         pourHideJob?.cancel()
+        autoPourJob?.cancel()
         renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         _uiState.update {
             it.copy(
                 activePage = page,
                 ambientTempC = page.ambientTempC,
                 gravityScale = page.gravityScale,
+                isAutoPouring = false,
+                autoPourStatusText = null,
                 activeParticles = stats.activeParticles,
                 totalFluidMl = pxToMilliliters(stats.liquidParticles),
                 activePourPx = 0,

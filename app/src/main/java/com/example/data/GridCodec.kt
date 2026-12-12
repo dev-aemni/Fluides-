@@ -16,7 +16,8 @@ enum class PresetScenario(val title: String, val subtitle: String) {
     ROCKET_NOZZLE("Rocket Engine Nozzle", "Kerosene (RP-1) + LOX thruster with basalt nozzle & igniter."),
     DENSITY_COLUMN("Hydrocarbon Density Tower", "Layered Mercury, Water, Crude, Diesel, Kerosene, Methanol, Petrol & Propane."),
     VOLCANO_CRYO("Magma vs. Cryo Boiler", "1,150°C Lava separated by Steel conductor from Water & Kerosene."),
-    HYPERGOLIC_TANK("Hypergolic Propellant Lab", "Hydrazine & Nitric Acid separated by thin glass walls.")
+    HYPERGOLIC_TANK("Hypergolic Propellant Lab", "Hydrazine & Nitric Acid separated by thin glass walls."),
+    POWDER_CRAFT_LAB("Powder & Spark Lab", "Chambers of Sand, Aluminum, Magnesium, Sulfur, Charcoal, Blast & Sparkler Dust.")
 }
 
 data class DecodedGrid(
@@ -62,13 +63,32 @@ object GridCodec {
                 if (size == expectedSize) {
                     DecodedGrid(rawTypes, rawTemps, rawLife)
                 } else {
+                    // Clean 2D nearest-neighbor scaling from legacy 108x176 grid to current engine dimensions
+                    val srcW = if (size == 108 * 176) 108 else FluidEngine.GRID_WIDTH
+                    val srcH = if (srcW > 0) (size / srcW).coerceAtLeast(1) else 1
+                    val dstW = FluidEngine.GRID_WIDTH
+                    val dstH = (expectedSize / dstW).coerceAtLeast(1)
                     val types = ByteArray(expectedSize)
                     val temps = FloatArray(expectedSize) { 22f }
                     val life = ByteArray(expectedSize)
-                    val copyCount = min(size, expectedSize)
-                    System.arraycopy(rawTypes, 0, types, 0, copyCount)
-                    System.arraycopy(rawTemps, 0, temps, 0, copyCount)
-                    System.arraycopy(rawLife, 0, life, 0, copyCount)
+                    if (srcW * srcH == size && dstW * dstH == expectedSize) {
+                        for (dy in 0 until dstH) {
+                            val sy = (dy * srcH) / dstH
+                            for (dx in 0 until dstW) {
+                                val sx = (dx * srcW) / dstW
+                                val sIdx = sy * srcW + sx
+                                val dIdx = dy * dstW + dx
+                                types[dIdx] = rawTypes[sIdx]
+                                temps[dIdx] = rawTemps[sIdx]
+                                life[dIdx] = rawLife[sIdx]
+                            }
+                        }
+                    } else {
+                        val copyCount = min(size, expectedSize)
+                        System.arraycopy(rawTypes, 0, types, 0, copyCount)
+                        System.arraycopy(rawTemps, 0, temps, 0, copyCount)
+                        System.arraycopy(rawLife, 0, life, 0, copyCount)
+                    }
                     DecodedGrid(types, temps, life)
                 }
             }
@@ -82,9 +102,12 @@ object GridCodec {
         val w = engine.width
         val h = engine.height
 
+        fun sx(v: Int): Int = (v * w) / 108
+        fun sy(v: Int): Int = (v * h) / 176
+
         fun fillRect(x0: Int, y0: Int, x1: Int, y1: Int, mat: MaterialType) {
-            for (y in y0.coerceIn(0, h - 1)..y1.coerceIn(0, h - 1)) {
-                for (x in x0.coerceIn(0, w - 1)..x1.coerceIn(0, w - 1)) {
+            for (y in sy(y0).coerceIn(0, h - 1)..sy(y1).coerceIn(0, h - 1)) {
+                for (x in sx(x0).coerceIn(0, w - 1)..sx(x1).coerceIn(0, w - 1)) {
                     val idx = y * w + x
                     engine.types[idx] = mat.id
                     engine.temps[idx] = mat.defaultTempC
@@ -147,6 +170,24 @@ object GridCodec {
                 fillRect(12, 152, 95, 156, MaterialType.STEEL)
                 fillRect(12, 130, 14, 154, MaterialType.STEEL)
                 fillRect(93, 130, 95, 154, MaterialType.STEEL)
+            }
+            PresetScenario.POWDER_CRAFT_LAB -> {
+                // Basalt platform tray with 3 powder compartments
+                fillRect(10, 148, 97, 152, MaterialType.BASALT)
+                fillRect(10, 118, 12, 150, MaterialType.BASALT)
+                fillRect(38, 122, 40, 150, MaterialType.BASALT)
+                fillRect(67, 122, 69, 150, MaterialType.BASALT)
+                fillRect(95, 118, 97, 150, MaterialType.BASALT)
+                // Left tray: Sparkler Dust + Aluminum Dust
+                fillRect(14, 136, 36, 147, MaterialType.SPARKLER_DUST)
+                fillRect(14, 128, 36, 135, MaterialType.ALUMINUM_DUST)
+                // Center tray: Silica Sand + Magnesium Grain
+                fillRect(42, 136, 65, 147, MaterialType.SAND)
+                fillRect(42, 128, 65, 135, MaterialType.MAGNESIUM_GRAIN)
+                // Right tray: Sulfur + Charcoal + Blast Powder
+                fillRect(71, 138, 93, 147, MaterialType.BLAST_POWDER)
+                fillRect(71, 132, 81, 137, MaterialType.SULFUR_POWDER)
+                fillRect(82, 132, 93, 137, MaterialType.CHARCOAL_DUST)
             }
         }
         engine.renderPixels()

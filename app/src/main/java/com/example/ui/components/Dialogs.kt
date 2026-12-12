@@ -375,9 +375,9 @@ fun MaterialSpecsDialog(
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(material.displayName, style = MaterialTheme.typography.titleMedium)
+                    Text(material.effectiveDisplayName(), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "${material.formula} • ${material.category.label}",
+                        text = "${material.effectiveFormula()} • ${material.category.label}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -393,17 +393,18 @@ fun MaterialSpecsDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 SpecRow("Phase State", material.phase.name)
-                SpecRow("Density", "${material.density} g/cm³")
-                SpecRow("Viscosity Index", "${material.viscosity} / 10")
+                SpecRow("Density", "${material.effectiveDensity()} g/cm³")
+                SpecRow("Viscosity Index", "${material.effectiveViscosity()} / 10")
+                SpecRow("Miscibility", material.effectiveMiscibility().name)
                 SpecRow("Specific Heat", "${material.specificHeat} J/(g·K)")
                 SpecRow("Conductivity", "${(material.thermalConductivity * 100).roundToInt()}%")
                 SpecRow("Spawn Temp", "${material.defaultTempC.roundToInt()} °C")
-                material.flashPointC?.let { SpecRow("Flash Point", "${it.roundToInt()} °C") }
-                material.autoIgnitionC?.let { SpecRow("Auto-Ignition", "${it.roundToInt()} °C") }
-                material.boilingPointC?.let { SpecRow("Boiling Point", "${it.roundToInt()} °C") }
+                material.effectiveFlashPointC()?.let { SpecRow("Flash Point", "${it.roundToInt()} °C") }
+                material.effectiveAutoIgnitionC()?.let { SpecRow("Auto-Ignition", "${it.roundToInt()} °C") }
+                material.effectiveBoilingPointC()?.let { SpecRow("Boiling Point", "${it.roundToInt()} °C") }
                 material.freezingPointC?.let { SpecRow("Freezing / Solidify", "${it.roundToInt()} °C") }
-                if (material.flashPointC != null || material.isRocketPropellant) {
-                    SpecRow("Peak Flame Temp", "${material.combustionTempC.roundToInt()} °C")
+                if (material.effectiveFlashPointC() != null || material.isRocketPropellant) {
+                    SpecRow("Peak Flame Temp", "${material.effectiveCombustionTempC().roundToInt()} °C")
                 }
             }
         },
