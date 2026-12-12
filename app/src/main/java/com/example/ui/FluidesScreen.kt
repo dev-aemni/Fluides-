@@ -38,10 +38,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,8 +75,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material.icons.outlined.SaveAs
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,23 +91,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.BrushSizeScale
 import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
 import com.example.ui.components.AutoPourMixSheet
 import com.example.ui.components.AutoPowderMixSheet
 import com.example.ui.components.ClearPageWarningDialog
+import com.example.ui.components.ConcreteColorDialog
 import com.example.ui.components.CreatePageDialog
 import com.example.ui.components.CustomFuelDesignerSheet
 import com.example.ui.components.DeletePageWarningDialog
 import com.example.ui.components.EditPageDialog
+import com.example.ui.components.ExploderConfigDialog
 import com.example.ui.components.MaterialPaletteSheet
 import com.example.ui.components.MaterialSpecsDialog
 import com.example.ui.components.PagesManagerSheet
+import com.example.ui.components.SaveAsDialog
 import com.example.ui.components.SimulationCanvas
 import com.example.ui.components.formatFluidVolume
 import kotlin.math.roundToInt
@@ -118,15 +124,16 @@ fun FluidesScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showSaveMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
 
     val hasAnyModalOpen = state.showClearWarning ||
         state.showPagesSheet ||
         state.showMaterialSheet ||
         state.showCreatePageDialog ||
+        state.showSaveAsDialog ||
         state.pageBeingEdited != null ||
         state.pagePendingDelete != null ||
         state.inspectMaterial != null ||
@@ -134,23 +141,14 @@ fun FluidesScreen(
         state.showAutoPowderMixSheet ||
         state.showCustomFuelSheet ||
         state.showHelpSheet ||
+        state.showConcreteColorDialog ||
+        state.showExploderConfigDialog ||
         showSpeedMenu ||
+        showSaveMenu ||
         showOverflowMenu
 
     BackHandler(enabled = !hasAnyModalOpen) {
         viewModel.returnToHomeMenu()
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.saveActivePage(showToast = false)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
     }
 
     LaunchedEffect(state.statusBanner) {
@@ -200,11 +198,13 @@ fun FluidesScreen(
                         )
                         val avgDisplay = if (state.avgTempC.isFinite()) state.avgTempC.roundToInt() else 22
                         val totalVolumeDisplay = formatFluidVolume(state.totalFluidMl)
+                        val unsavedSuffix = if (state.hasUnsavedChanges) " • Unsaved" else ""
                         Text(
-                            text = "$totalVolumeDisplay • ${avgDisplay}°C",
+                            text = "$totalVolumeDisplay • ${avgDisplay}°C$unsavedSuffix",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            color = if (state.hasUnsavedChanges) Color(0xFFFBBF24) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -287,6 +287,72 @@ fun FluidesScreen(
 
                     Box {
                         IconButton(
+                            onClick = { showSaveMenu = true },
+                            modifier = Modifier.testTag("top_save_menu_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (state.hasUnsavedChanges) {
+                                        Badge(containerColor = Color(0xFFF59E0B))
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Save,
+                                    contentDescription = "Save or Save As",
+                                    tint = if (state.hasUnsavedChanges) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showSaveMenu,
+                            onDismissRequest = { showSaveMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text("Save")
+                                        Text(
+                                            text = "Overwrite \"${state.activePage?.name ?: "Blueprint"}\"",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null) },
+                                onClick = {
+                                    viewModel.saveActivePage(showToast = true)
+                                    showSaveMenu = false
+                                },
+                                modifier = Modifier.testTag("save_overwrite_button")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text("Save As...")
+                                        Text(
+                                            text = "Save as new blueprint",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.SaveAs, contentDescription = null) },
+                                onClick = {
+                                    viewModel.setSaveAsDialogVisible(true)
+                                    showSaveMenu = false
+                                },
+                                modifier = Modifier.testTag("save_as_new_button")
+                            )
+                        }
+                    }
+
+                    Box {
+                        IconButton(
                             onClick = { showOverflowMenu = true },
                             modifier = Modifier.testTag("top_overflow_menu_button")
                         ) {
@@ -350,10 +416,18 @@ fun FluidesScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Save Page") },
+                                text = { Text("Save (Overwrite)") },
                                 leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null) },
                                 onClick = {
                                     viewModel.saveActivePage(showToast = true)
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save As New Blueprint...") },
+                                leadingIcon = { Icon(Icons.Outlined.SaveAs, contentDescription = null) },
+                                onClick = {
+                                    viewModel.setSaveAsDialogVisible(true)
                                     showOverflowMenu = false
                                 }
                             )
@@ -382,7 +456,7 @@ fun FluidesScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Help & AI Guide") },
+                                text = { Text("Help Guide") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
                                 onClick = {
                                     onOpenHelp()
@@ -465,6 +539,7 @@ fun FluidesScreen(
                                 selectedCategory = state.selectedQuickCategory,
                                 toolMode = state.toolMode,
                                 customFuelsVersion = state.customFuelsVersion,
+                                blockConfigsVersion = state.blockConfigsVersion,
                                 onSelectCategory = viewModel::selectQuickCategory,
                                 onSelectMaterial = viewModel::selectMaterial,
                                 onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
@@ -472,8 +547,12 @@ fun FluidesScreen(
                             NativeToolPanel(
                                 state = state,
                                 onSelectTool = viewModel::setToolMode,
+                                onQuickWater = { viewModel.selectMaterial(MaterialType.WATER) },
+                                onQuickWall = { viewModel.selectMaterial(MaterialType.BRICK) },
                                 onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
                                 onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
+                                onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
+                                onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
                                 onSelectBrushLevel = viewModel::setBrushLevel,
                                 onInspectSelected = { viewModel.inspectMaterialInfo(state.selectedMaterial) },
                                 onRequestClear = viewModel::requestClearPage
@@ -528,6 +607,7 @@ fun FluidesScreen(
                                 selectedCategory = state.selectedQuickCategory,
                                 toolMode = state.toolMode,
                                 customFuelsVersion = state.customFuelsVersion,
+                                blockConfigsVersion = state.blockConfigsVersion,
                                 onSelectCategory = viewModel::selectQuickCategory,
                                 onSelectMaterial = viewModel::selectMaterial,
                                 onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
@@ -535,8 +615,12 @@ fun FluidesScreen(
                             NativeToolPanel(
                                 state = state,
                                 onSelectTool = viewModel::setToolMode,
+                                onQuickWater = { viewModel.selectMaterial(MaterialType.WATER) },
+                                onQuickWall = { viewModel.selectMaterial(MaterialType.BRICK) },
                                 onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
                                 onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
+                                onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
+                                onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
                                 onSelectBrushLevel = viewModel::setBrushLevel,
                                 onInspectSelected = { viewModel.inspectMaterialInfo(state.selectedMaterial) },
                                 onRequestClear = viewModel::requestClearPage
@@ -574,6 +658,8 @@ fun FluidesScreen(
             selectedMaterial = state.selectedMaterial,
             onSelectMaterial = viewModel::selectMaterial,
             onInspectMaterial = { viewModel.inspectMaterialInfo(it) },
+            onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
+            onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
             onDismiss = { viewModel.setMaterialSheetVisible(false) }
         )
     }
@@ -582,6 +668,16 @@ fun FluidesScreen(
         CreatePageDialog(
             onCreate = viewModel::createNewPage,
             onDismiss = { viewModel.setCreatePageDialogVisible(false) }
+        )
+    }
+
+    if (state.showSaveAsDialog) {
+        val current = state.activePage
+        SaveAsDialog(
+            currentName = current?.name ?: "Blueprint",
+            currentNotes = current?.notes ?: "",
+            onConfirmSaveAs = viewModel::saveAsNewPage,
+            onDismiss = { viewModel.setSaveAsDialogVisible(false) }
         )
     }
 
@@ -610,6 +706,18 @@ fun FluidesScreen(
                 viewModel.selectMaterial(mat)
                 viewModel.inspectMaterialInfo(null)
             },
+            onCustomizeConcrete = if (mat == MaterialType.CONCRETE) {
+                {
+                    viewModel.inspectMaterialInfo(null)
+                    viewModel.setConcreteColorDialogVisible(true)
+                }
+            } else null,
+            onConfigureExploder = if (mat == MaterialType.EXPLODER) {
+                {
+                    viewModel.inspectMaterialInfo(null)
+                    viewModel.setExploderConfigDialogVisible(true)
+                }
+            } else null,
             onDismiss = { viewModel.inspectMaterialInfo(null) }
         )
     }
@@ -634,6 +742,21 @@ fun FluidesScreen(
             onDismiss = { viewModel.setCustomFuelSheetVisible(false) }
         )
     }
+
+    if (state.showConcreteColorDialog) {
+        ConcreteColorDialog(
+            onSaveColor = viewModel::updateConcreteColor,
+            onResetDefault = viewModel::resetConcreteColor,
+            onDismiss = { viewModel.setConcreteColorDialogVisible(false) }
+        )
+    }
+
+    if (state.showExploderConfigDialog) {
+        ExploderConfigDialog(
+            onSaveConfig = viewModel::updateExploderConfig,
+            onDismiss = { viewModel.setExploderConfigDialogVisible(false) }
+        )
+    }
 }
 
 @Composable
@@ -642,6 +765,7 @@ private fun QuickMaterialStrip(
     selectedCategory: MaterialCategory?,
     toolMode: ToolMode,
     customFuelsVersion: Int,
+    blockConfigsVersion: Int,
     onSelectCategory: (MaterialCategory?) -> Unit,
     onSelectMaterial: (MaterialType) -> Unit,
     onOpenAllMaterials: () -> Unit,
@@ -719,9 +843,17 @@ private fun QuickMaterialStrip(
             MaterialType.CUSTOM_FUEL_3,
             MaterialType.CUSTOM_FUEL_4,
             // Walls & Solids
+            MaterialType.BRICK,
+            MaterialType.CONCRETE,
+            MaterialType.PLANK,
+            MaterialType.EXPLODER,
+            MaterialType.INDESTRUCTIBLE,
             MaterialType.BASALT,
             MaterialType.STEEL,
             MaterialType.GLASS,
+            MaterialType.CERAMIC,
+            MaterialType.COPPER_WALL,
+            MaterialType.OBSIDIAN,
             MaterialType.ICE
         )
     }
@@ -794,15 +926,15 @@ private fun QuickMaterialStrip(
         ) {
             items(quickList, key = { it.name }) { mat ->
                 val isSelected = mat == selectedMaterial && toolMode == ToolMode.PEN
-                val labelText = remember(mat, customFuelsVersion) {
+                val labelText = remember(mat, customFuelsVersion, blockConfigsVersion) {
                     val baseName = mat.effectiveDisplayName().substringBefore(" (")
                     val flameCode = mat.effectiveFlameabilityCode()
                     if (flameCode != null) "$baseName $flameCode" else baseName
                 }
-                val swatchColor = remember(mat, customFuelsVersion) {
+                val swatchColor = remember(mat, customFuelsVersion, blockConfigsVersion) {
                     mat.composeBaseColor
                 }
-                val nameColor = remember(mat, customFuelsVersion) {
+                val nameColor = remember(mat, customFuelsVersion, blockConfigsVersion) {
                     mat.composeReadableNameColor
                 }
                 FilterChip(
@@ -861,8 +993,12 @@ private fun QuickMaterialStrip(
 private fun NativeToolPanel(
     state: FluidesUiState,
     onSelectTool: (ToolMode) -> Unit,
+    onQuickWater: () -> Unit,
+    onQuickWall: () -> Unit,
     onQuickFlame: () -> Unit,
     onOpenPowderMix: () -> Unit,
+    onCustomizeConcrete: () -> Unit,
+    onConfigureExploder: () -> Unit,
     onSelectBrushLevel: (Int) -> Unit,
     onInspectSelected: () -> Unit,
     onRequestClear: () -> Unit,
@@ -872,77 +1008,190 @@ private fun NativeToolPanel(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            val tools = listOf(
+                Triple(ToolMode.PEN, Icons.Rounded.Brush, "tool_pen_button"),
+                Triple(ToolMode.ERASER, Icons.Outlined.AutoFixHigh, "tool_eraser_button"),
+                Triple(ToolMode.PROBE, Icons.Rounded.Thermostat, "tool_probe_button")
+            )
+            tools.forEachIndexed { index, (mode, icon, tag) ->
+                SegmentedButton(
+                    selected = state.toolMode == mode,
+                    onClick = { onSelectTool(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = tools.size),
+                    icon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag(tag)
+                ) {
+                    Text(mode.label, maxLines = 1)
+                }
+            }
+        }
+
+        // Quick Material Shortcuts Row (Water, Brick Wall, Flame, Powder Mix + Contextual Solid Config)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                val tools = listOf(
-                    Triple(ToolMode.PEN, Icons.Rounded.Brush, "tool_pen_button"),
-                    Triple(ToolMode.ERASER, Icons.Outlined.AutoFixHigh, "tool_eraser_button"),
-                    Triple(ToolMode.PROBE, Icons.Rounded.Thermostat, "tool_probe_button")
+            item(key = "shortcut_water") {
+                val waterActive = state.selectedMaterial == MaterialType.WATER && state.toolMode == ToolMode.PEN
+                FilterChip(
+                    selected = waterActive,
+                    onClick = onQuickWater,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Water", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF0284C7),
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = Color.White,
+                        labelColor = Color(0xFF38BDF8),
+                        iconColor = Color(0xFF38BDF8)
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("quick_water_shortcut_button")
                 )
-                tools.forEachIndexed { index, (mode, icon, tag) ->
-                    SegmentedButton(
-                        selected = state.toolMode == mode,
-                        onClick = { onSelectTool(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tools.size),
-                        icon = {
+            }
+            item(key = "shortcut_wall") {
+                val wallActive = state.selectedMaterial == MaterialType.BRICK && state.toolMode == ToolMode.PEN
+                FilterChip(
+                    selected = wallActive,
+                    onClick = onQuickWall,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.GridView,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Wall", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFB43D2C),
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = Color.White,
+                        labelColor = Color(0xFFE29587),
+                        iconColor = Color(0xFFE29587)
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("quick_wall_shortcut_button")
+                )
+            }
+            item(key = "shortcut_flame") {
+                val flameActive = state.selectedMaterial == MaterialType.FIRE && state.toolMode == ToolMode.PEN
+                FilterChip(
+                    selected = flameActive,
+                    onClick = onQuickFlame,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Flame", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFEA580C),
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = Color.White,
+                        labelColor = Color(0xFFF97316),
+                        iconColor = Color(0xFFF97316)
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("quick_flame_shortcut_button")
+                )
+            }
+            item(key = "shortcut_mix") {
+                FilterChip(
+                    selected = false,
+                    onClick = onOpenPowderMix,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Grain,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Mix", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        iconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auto_powder_mix_shortcut_button")
+                )
+            }
+            if (state.selectedMaterial == MaterialType.CONCRETE && state.toolMode == ToolMode.PEN) {
+                item(key = "shortcut_concrete_color") {
+                    val concreteSwatch = remember(state.blockConfigsVersion) {
+                        Color(BlockConfigRegistry.concreteBaseColor)
+                    }
+                    FilterChip(
+                        selected = true,
+                        onClick = onCustomizeConcrete,
+                        leadingIcon = {
                             Icon(
-                                imageVector = icon,
+                                imageVector = Icons.Rounded.Palette,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         },
-                        modifier = Modifier.testTag(tag)
-                    ) {
-                        Text(mode.label, maxLines = 1)
-                    }
+                        trailingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(concreteSwatch)
+                                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                            )
+                        },
+                        label = { Text("Color", maxLines = 1) },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("quick_concrete_color_button")
+                    )
                 }
             }
-
-            // Dedicated 1-tap Auto Powder Mix tool button!
-            FilledTonalIconButton(
-                onClick = onOpenPowderMix,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("auto_powder_mix_shortcut_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Grain,
-                    contentDescription = "Auto Powder Mix"
-                )
-            }
-
-            // Dedicated 1-tap Flame shortcut right in the tool dock!
-            val flameActive = state.selectedMaterial == MaterialType.FIRE && state.toolMode == ToolMode.PEN
-            FilledTonalIconButton(
-                onClick = onQuickFlame,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = if (flameActive) {
-                        Color(0xFFEA580C)
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    contentColor = if (flameActive) {
-                        Color.White
-                    } else {
-                        Color(0xFFF97316)
-                    }
-                ),
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("quick_flame_shortcut_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = "Quick Flame Shortcut"
-                )
+            if (state.selectedMaterial == MaterialType.EXPLODER && state.toolMode == ToolMode.PEN) {
+                item(key = "shortcut_exploder_config") {
+                    val power = remember(state.blockConfigsVersion) { BlockConfigRegistry.exploderPower }
+                    val sens = remember(state.blockConfigsVersion) { BlockConfigRegistry.exploderSensitivity }
+                    FilterChip(
+                        selected = true,
+                        onClick = onConfigureExploder,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("Tune $power/$sens", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF7F1D1D),
+                            selectedLabelColor = Color(0xFFFCA5A5),
+                            selectedLeadingIconColor = Color(0xFFFCA5A5)
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("quick_exploder_config_button")
+                    )
+                }
             }
         }
 

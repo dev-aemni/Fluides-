@@ -87,7 +87,7 @@ fun HelpGuideSheet(
             "Controls",
             "Flameability XX/YY",
             "Physics",
-            "64 Materials",
+            "72 Materials",
             "Recipes & Builds"
         )
     }
@@ -572,6 +572,11 @@ private val materialLookupByName: Map<String, MaterialType> by lazy {
         put("Basalt", MaterialType.BASALT)
         put("Sand", MaterialType.SAND)
         put("Hydrox", MaterialType.HYDROX)
+        put("Tin", MaterialType.TIN)
+        put("Concrete", MaterialType.CONCRETE)
+        put("Brick", MaterialType.BRICK)
+        put("Plank", MaterialType.PLANK)
+        put("Exploder", MaterialType.EXPLODER)
     }
 }
 

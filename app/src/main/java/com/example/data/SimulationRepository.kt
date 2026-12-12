@@ -10,8 +10,23 @@ class SimulationRepository(private val dao: SimulationPageDao) {
     suspend fun ensureSeeded(): Long {
         if (dao.getPageCount() == 0) {
             val now = System.currentTimeMillis()
+            val blankEngine = GridCodec.buildPreset(PresetScenario.BLANK)
+            val blankId = dao.insertPage(
+                SimulationPageEntity(
+                    name = "Blank Page",
+                    notes = "Empty 2D sandbox chamber ready for building.",
+                    ambientTempC = 22f,
+                    gravityScale = 1.0f,
+                    gridWidth = blankEngine.width,
+                    gridHeight = blankEngine.height,
+                    compressedGridBase64 = GridCodec.encode(blankEngine),
+                    particleCount = 0,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
             val rocketEngine = GridCodec.buildPreset(PresetScenario.ROCKET_NOZZLE)
-            val rocketId = dao.insertPage(
+            dao.insertPage(
                 SimulationPageEntity(
                     name = "Rocket Engine Nozzle",
                     notes = "RP-1 Kerosene + LOX twin-feed chamber with basalt nozzle.",
@@ -22,7 +37,7 @@ class SimulationRepository(private val dao: SimulationPageDao) {
                     compressedGridBase64 = GridCodec.encode(rocketEngine),
                     particleCount = countOccupied(rocketEngine),
                     createdAt = now - 3000,
-                    updatedAt = now
+                    updatedAt = now - 1000
                 )
             )
             val densityEngine = GridCodec.buildPreset(PresetScenario.DENSITY_COLUMN)
@@ -37,7 +52,7 @@ class SimulationRepository(private val dao: SimulationPageDao) {
                     compressedGridBase64 = GridCodec.encode(densityEngine),
                     particleCount = countOccupied(densityEngine),
                     createdAt = now - 2000,
-                    updatedAt = now - 1000
+                    updatedAt = now - 2000
                 )
             )
             val volcanoEngine = GridCodec.buildPreset(PresetScenario.VOLCANO_CRYO)
@@ -52,10 +67,10 @@ class SimulationRepository(private val dao: SimulationPageDao) {
                     compressedGridBase64 = GridCodec.encode(volcanoEngine),
                     particleCount = countOccupied(volcanoEngine),
                     createdAt = now - 1000,
-                    updatedAt = now - 2000
+                    updatedAt = now - 3000
                 )
             )
-            return rocketId
+            return blankId
         }
         return -1L
     }
@@ -89,14 +104,33 @@ class SimulationRepository(private val dao: SimulationPageDao) {
         )
     }
 
-    suspend fun savePageSnapshot(page: SimulationPageEntity, engine: FluidEngine) {
-        dao.updatePage(
-            page.copy(
-                ambientTempC = engine.ambientTempC,
-                gravityScale = engine.gravityScale,
-                compressedGridBase64 = GridCodec.encode(engine),
-                particleCount = engine.activeParticleCount,
-                updatedAt = System.currentTimeMillis()
+    suspend fun updatePageSnapshotDirect(snapshot: SimulationPageEntity) {
+        dao.updatePage(snapshot)
+    }
+
+    suspend fun insertSnapshotAsNewPage(
+        name: String,
+        notes: String,
+        ambientTempC: Float,
+        gravityScale: Float,
+        gridWidth: Int,
+        gridHeight: Int,
+        compressedGridBase64: String,
+        particleCount: Int
+    ): Long {
+        val now = System.currentTimeMillis()
+        return dao.insertPage(
+            SimulationPageEntity(
+                name = name.trim().ifBlank { "Untitled Blueprint" },
+                notes = notes.trim(),
+                ambientTempC = ambientTempC,
+                gravityScale = gravityScale,
+                gridWidth = gridWidth,
+                gridHeight = gridHeight,
+                compressedGridBase64 = compressedGridBase64,
+                particleCount = particleCount,
+                createdAt = now,
+                updatedAt = now
             )
         )
     }

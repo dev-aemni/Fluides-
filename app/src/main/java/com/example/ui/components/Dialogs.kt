@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -47,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
+import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.MaterialType
 import kotlin.math.roundToInt
 
@@ -357,9 +361,72 @@ fun EditPageDialog(
 }
 
 @Composable
+fun SaveAsDialog(
+    currentName: String,
+    currentNotes: String,
+    onConfirmSaveAs: (name: String, notes: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember(currentName) { mutableStateOf("$currentName Copy") }
+    var notes by remember(currentNotes) { mutableStateOf(currentNotes) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("Save As New Blueprint", style = MaterialTheme.typography.headlineSmall)
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Creates a new saved blueprint from your current chamber without changing the original.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("New Blueprint Name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_as_name_input")
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    maxLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_as_notes_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirmSaveAs(name.trim().ifBlank { "$currentName Copy" }, notes) },
+                modifier = Modifier.testTag("confirm_save_as_button")
+            ) {
+                Text("Save As")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
 fun MaterialSpecsDialog(
     material: MaterialType,
     onSelectToPen: () -> Unit,
+    onCustomizeConcrete: (() -> Unit)? = null,
+    onConfigureExploder: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -408,12 +475,41 @@ fun MaterialSpecsDialog(
                     val yy = material.effectiveFlameabilityHeatYY()
                     SpecRow("Flameability", "$code (Burn $xx / Heat $yy)")
                 }
+                if (material == MaterialType.EXPLODER) {
+                    SpecRow("Explosiveness", "${BlockConfigRegistry.exploderPower} / 10 (${BlockConfigRegistry.exploderRadiusCells()} cells)")
+                    SpecRow("Lighting Sensitivity", "${BlockConfigRegistry.exploderSensitivity} / 10 (${BlockConfigRegistry.sensitivityLabel()})")
+                }
                 material.effectiveFlashPointC()?.let { SpecRow("Flash Point", "${it.roundToInt()} °C") }
                 material.effectiveAutoIgnitionC()?.let { SpecRow("Auto-Ignition", "${it.roundToInt()} °C") }
                 material.effectiveBoilingPointC()?.let { SpecRow("Boiling Point", "${it.roundToInt()} °C") }
                 material.freezingPointC?.let { SpecRow("Freezing / Solidify", "${it.roundToInt()} °C") }
                 if (material.effectiveFlashPointC() != null || material.isRocketPropellant) {
                     SpecRow("Peak Flame Temp", "${material.effectiveCombustionTempC().roundToInt()} °C")
+                }
+                if (material == MaterialType.CONCRETE && onCustomizeConcrete != null) {
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = onCustomizeConcrete,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("specs_customize_concrete_button")
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Customize Concrete Color")
+                    }
+                } else if (material == MaterialType.EXPLODER && onConfigureExploder != null) {
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = onConfigureExploder,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("specs_configure_exploder_button")
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit Explosiveness & Sensitivity")
+                    }
                 }
             }
         },

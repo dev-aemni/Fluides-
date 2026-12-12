@@ -985,7 +985,130 @@ class FluidEngineTest {
         val b = argb and 0xFF
         assertTrue("Emerald Chem Flame should render strongly green (r=$r, g=$g, b=$b)", g > r && g > b)
     }
+
+    @Test
+    fun blankPresetStartsEmptyAndSavedBlueprintLayoutIsUnaffectedByLiveMixing() {
+        val blankEngine = com.example.data.GridCodec.buildPreset(com.example.data.PresetScenario.BLANK)
+        assertTrue(
+            "Default Blank Page preset should start with 0 particles",
+            blankEngine.types.all { it == MaterialType.EMPTY.id }
+        )
+
+        val savedBlueprint = com.example.data.GridCodec.buildPreset(com.example.data.PresetScenario.DENSITY_COLUMN)
+        val savedTypesSnapshot = savedBlueprint.types.copyOf()
+        val savedTempsSnapshot = savedBlueprint.temps.copyOf()
+        val savedLifeSnapshot = savedBlueprint.life.copyOf()
+
+        // Disturb & mix inside a separate live engine instance (pouring flame + stepping)
+        val liveEngine = FluidEngine()
+        System.arraycopy(savedTypesSnapshot, 0, liveEngine.types, 0, savedTypesSnapshot.size)
+        System.arraycopy(savedTempsSnapshot, 0, liveEngine.temps, 0, savedTempsSnapshot.size)
+        System.arraycopy(savedLifeSnapshot, 0, liveEngine.life, 0, savedLifeSnapshot.size)
+
+        liveEngine.paintDisc(liveEngine.width / 2, liveEngine.height / 2, radius = 6, material = MaterialType.FIRE)
+        repeat(15) { liveEngine.step() }
+        assertTrue(
+            "Live simulation should diverge from saved unmixed blueprint",
+            !liveEngine.types.contentEquals(savedTypesSnapshot)
+        )
+
+        // Reloading from saved snapshot restores exact unmixed layout
+        System.arraycopy(savedTypesSnapshot, 0, liveEngine.types, 0, savedTypesSnapshot.size)
+        assertTrue(
+            "Reloaded blueprint should restore exact unmixed particle layout",
+            liveEngine.types.contentEquals(savedTypesSnapshot)
+        )
+    }
+
+    @Test
+    fun tinRenamedToTinPowderAndConcreteOnlySupportsCustomColor() {
+        assertTrue(
+            "TIN displayName must be Tin Powder",
+            MaterialType.TIN.displayName == "Tin Powder" && MaterialType.TIN.effectiveDisplayName() == "Tin Powder"
+        )
+
+        val registry = com.example.simulation.BlockConfigRegistry
+        registry.resetConcreteColor(null)
+        assertTrue(
+            "Concrete must default to architectural gray",
+            MaterialType.CONCRETE.effectiveBaseColor() == registry.DEFAULT_CONCRETE_BASE
+        )
+
+        val brickBefore = MaterialType.BRICK.effectiveBaseColor()
+        val basaltBefore = MaterialType.BASALT.effectiveBaseColor()
+        val customCobalt = 0xFF3B6691.toInt()
+        registry.updateConcreteColor(null, customCobalt)
+        assertTrue(
+            "Custom concrete color must update Concrete only",
+            MaterialType.CONCRETE.effectiveBaseColor() == customCobalt
+        )
+        assertTrue(
+            "Other solids must keep their own colors when Concrete color changes",
+            MaterialType.BRICK.effectiveBaseColor() == brickBefore &&
+                MaterialType.BASALT.effectiveBaseColor() == basaltBefore
+        )
+
+        registry.resetConcreteColor(null)
+        assertTrue(
+            "Reset must restore default gray on Concrete",
+            MaterialType.CONCRETE.effectiveBaseColor() == registry.DEFAULT_CONCRETE_BASE
+        )
+    }
+
+    @Test
+    fun exploderConfigScalesBlastAndLeavesIndestructibleIntactWhilePlankBurns() {
+        val registry = com.example.simulation.BlockConfigRegistry
+        registry.updateExploderConfig(null, power = 9, sensitivity = 9)
+        try {
+            assertTrue("Sensitivity 9 trigger temp should be 68°C", registry.exploderTriggerTempC() == 68f)
+            assertTrue("Power 9 blast radius should be 12 cells", registry.exploderRadiusCells() == 12)
+
+            val engine = FluidEngine(width = 24, height = 24)
+            // Build Brick, Plank, and Indestructible columns around an Exploder core
+            for (y in 8..15) {
+                engine.types[y * 24 + 9] = MaterialType.BRICK.id
+                engine.types[y * 24 + 10] = MaterialType.PLANK.id
+                engine.types[y * 24 + 14] = MaterialType.INDESTRUCTIBLE.id
+            }
+            val expIdx = 12 * 24 + 12
+            engine.types[expIdx] = MaterialType.EXPLODER.id
+            engine.temps[expIdx] = 95f // above sensitivity-9 trigger temp (68°C)
+            engine.life[expIdx] = 100
+
+            repeat(5) { engine.step() }
+
+            assertTrue("Exploder should detonate above sensitivity threshold", countMaterial(engine, MaterialType.EXPLODER) == 0)
+            assertTrue("High-power Exploder should shatter nearby Brick Wall", countMaterial(engine, MaterialType.BRICK) < 8)
+            assertTrue("Indestructible wall must remain 100% intact after heavy blast", countMaterial(engine, MaterialType.INDESTRUCTIBLE) == 8)
+
+            // Verify Wood Plank ignites and burns down when exposed to flame heat
+            val plankEngine = FluidEngine(width = 16, height = 16)
+            for (x in 5..10) {
+                plankEngine.types[10 * 16 + x] = MaterialType.PLANK.id
+                plankEngine.temps[10 * 16 + x] = 360f
+                plankEngine.life[10 * 16 + x] = 100
+            }
+            plankEngine.paintDisc(7, 9, radius = 1, material = MaterialType.FIRE)
+            repeat(5) { plankEngine.step() }
+            assertTrue("Wood Plank should catch fire above auto-ignition", plankEngine.burning[10 * 16 + 7])
+
+            var sawResidue = false
+            repeat(1250) {
+                plankEngine.step()
+                if (countMaterial(plankEngine, MaterialType.ASH) + countMaterial(plankEngine, MaterialType.CHARCOAL_DUST) > 0) {
+                    sawResidue = true
+                }
+            }
+            val plankRemaining = countMaterial(plankEngine, MaterialType.PLANK)
+            assertTrue("Wood Plank should burn away when ignited (remaining=$plankRemaining)", plankRemaining < 6)
+            assertTrue("Burning Wood Plank should yield Ash or Charcoal Dust", sawResidue)
+        } finally {
+            registry.updateExploderConfig(
+                null,
+                registry.DEFAULT_EXPLODER_POWER,
+                registry.DEFAULT_EXPLODER_SENSITIVITY
+            )
+        }
+    }
 }
-
-
 

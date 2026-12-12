@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -53,6 +55,8 @@ fun MaterialPaletteSheet(
     selectedMaterial: MaterialType,
     onSelectMaterial: (MaterialType) -> Unit,
     onInspectMaterial: (MaterialType) -> Unit,
+    onCustomizeConcrete: () -> Unit = {},
+    onConfigureExploder: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -139,7 +143,9 @@ fun MaterialPaletteSheet(
                                 material = mat,
                                 selected = mat == selectedMaterial,
                                 onSelect = { onSelectMaterial(mat) },
-                                onInspect = { onInspectMaterial(mat) }
+                                onInspect = { onInspectMaterial(mat) },
+                                onCustomizeConcrete = onCustomizeConcrete,
+                                onConfigureExploder = onConfigureExploder
                             )
                         }
                     }
@@ -154,7 +160,9 @@ private fun MaterialRowCard(
     material: MaterialType,
     selected: Boolean,
     onSelect: () -> Unit,
-    onInspect: () -> Unit
+    onInspect: () -> Unit,
+    onCustomizeConcrete: () -> Unit,
+    onConfigureExploder: () -> Unit
 ) {
     val flameCode = material.effectiveFlameabilityCode()
     val effectiveName = material.effectiveDisplayName()
@@ -233,6 +241,33 @@ private fun MaterialRowCard(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (material == MaterialType.CONCRETE) {
+                        IconButton(
+                            onClick = onCustomizeConcrete,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("palette_customize_concrete_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = "Customize Solid Concrete color",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else if (material == MaterialType.EXPLODER) {
+                        IconButton(
+                            onClick = onConfigureExploder,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("palette_configure_exploder_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Configure Exploder power and sensitivity",
+                                tint = Color(0xFFF97316)
+                            )
+                        }
+                    }
                     if (selected) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
@@ -244,7 +279,7 @@ private fun MaterialRowCard(
                     IconButton(
                         onClick = onInspect,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("inspect_material_${material.name.lowercase()}")
                     ) {
                         Icon(

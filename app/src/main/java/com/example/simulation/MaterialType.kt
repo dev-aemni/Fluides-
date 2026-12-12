@@ -1673,7 +1673,7 @@ enum class MaterialType(
     ),
     TIN(
         id = 62,
-        displayName = "Tin",
+        displayName = "Tin Powder",
         formula = "Sn",
         category = MaterialCategory.ELEMENTS,
         phase = PhaseState.POWDER,
@@ -1695,7 +1695,7 @@ enum class MaterialType(
         isOxidizer = false,
         baseColor = 0xFF94A3B8.toInt(),
         accentColor = 0xFFE2E8F0.toInt(),
-        description = "Silvery metallic chemical element (7.31 g/cm³). Melts smoothly into liquid Molten Tin at 232°C and cools back into solid Tin."
+        description = "Silvery metallic chemical powder (7.31 g/cm³). Melts smoothly into liquid Molten Tin at 232°C and cools back into Tin Powder."
     ),
     MOLTEN_TIN(
         id = 63,
@@ -1721,7 +1721,7 @@ enum class MaterialType(
         isOxidizer = false,
         baseColor = 0xFFCBD5E1.toInt(),
         accentColor = 0xFFFFFFFF.toInt(),
-        description = "Liquid molten Tin above 232°C. Flows rapidly, conducts heat, and solidifies back into Tin grains below 228°C."
+        description = "Liquid molten Tin above 232°C. Flows rapidly, conducts heat, and solidifies back into Tin Powder grains below 228°C."
     ),
     SODIUM(
         id = 64,
@@ -1878,21 +1878,253 @@ enum class MaterialType(
         baseColor = 0xFF059669.toInt(),
         accentColor = 0xFF6EE7B7.toInt(),
         description = "Vivid 1,350°C copper-boron chemical flame element. Burns emerald-green and ignites fuels & metals."
+    ),
+    CONCRETE(
+        id = 70,
+        displayName = "Solid Concrete",
+        formula = "CaSiO₃",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 2.40f,
+        viscosity = 10,
+        specificHeat = 0.88f,
+        thermalConductivity = 0.14f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF6B7280.toInt(),
+        accentColor = 0xFF9CA3AF.toInt(),
+        description = "Color-customizable structural concrete block (defaults to gray). Sturdy containment wall that only cracks under heavy blasts or 1,650°C+ extreme heat."
+    ),
+    BRICK(
+        id = 71,
+        displayName = "Brick Wall",
+        formula = "Al₂O₃·SiO₂",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 1.92f,
+        viscosity = 10,
+        specificHeat = 0.84f,
+        thermalConductivity = 0.11f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFFB43D2C.toInt(),
+        accentColor = 0xFFE29587.toInt(),
+        description = "Kiln-fired masonry brick wall with mortar pattern. Heat-insulating build wall that melts into Lava only above 1,520°C."
+    ),
+    INDESTRUCTIBLE(
+        id = 72,
+        displayName = "Indestructible",
+        formula = "Absolute",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 20.0f,
+        viscosity = 10,
+        specificHeat = 10.0f,
+        thermalConductivity = 0.02f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF27223B.toInt(),
+        accentColor = 0xFFA78BFA.toInt(),
+        description = "Unbreakable armored barrier. 100% immune to explosions, nitric acid corrosion, thermite, lava, and all melting temperatures (use Eraser to remove)."
+    ),
+    PLANK(
+        id = 73,
+        displayName = "Wood Plank",
+        formula = "Timber",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 0.65f,
+        viscosity = 10,
+        specificHeat = 1.76f,
+        thermalConductivity = 0.06f,
+        defaultTempC = 22f,
+        flashPointC = 230f,
+        autoIgnitionC = 310f,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 1050f,
+        burnRatePerTick = 0.09f,
+        flameColorStyle = 0,
+        producesSmoke = true,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF925E33.toInt(),
+        accentColor = 0xFFC68B59.toInt(),
+        description = "Structural wooden plank barrier. Holds liquids and powders dry until lit by fire or lava, then burns steadily into Wood Ash & Charcoal."
+    ),
+    EXPLODER(
+        id = 74,
+        displayName = "Exploder Block",
+        formula = "HE-Core",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 1.68f,
+        viscosity = 10,
+        specificHeat = 0.90f,
+        thermalConductivity = 0.20f,
+        defaultTempC = 22f,
+        flashPointC = 110f,
+        autoIgnitionC = 155f,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 2520f,
+        burnRatePerTick = 4.70f,
+        flameColorStyle = 6,
+        producesSmoke = true,
+        isRocketPropellant = false,
+        isOxidizer = true,
+        baseColor = 0xFFDC2626.toInt(),
+        accentColor = 0xFFFACC15.toInt(),
+        description = "Programmable high-explosive solid block with editable Explosiveness (1–10) and Lighting Sensitivity (1–10). Chains across adjacent blocks and breaches walls."
+    ),
+    CERAMIC(
+        id = 75,
+        displayName = "Thermal Ceramic",
+        formula = "ZrO₂-Tile",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 3.60f,
+        viscosity = 10,
+        specificHeat = 0.92f,
+        thermalConductivity = 0.01f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFFE2E8F0.toInt(),
+        accentColor = 0xFF94A3B8.toInt(),
+        description = "Aerospace-grade thermal insulator tile (1% conductivity). Resists nitric acid and endures up to 2,500°C rocket exhaust & thermite heat."
+    ),
+    COPPER_WALL(
+        id = 76,
+        displayName = "Copper Pipe Wall",
+        formula = "Cu(s)",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 8.96f,
+        viscosity = 10,
+        specificHeat = 0.39f,
+        thermalConductivity = 0.98f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 8,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFFC2410C.toInt(),
+        accentColor = 0xFFFB923C.toInt(),
+        description = "Ultra-high 98% conductivity copper exchanger wall. Transfers heat faster than steel, tints nearby flames emerald-green, and melts at 1,085°C."
+    ),
+    OBSIDIAN(
+        id = 77,
+        displayName = "Obsidian",
+        formula = "Volcanic",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 2.60f,
+        viscosity = 10,
+        specificHeat = 0.85f,
+        thermalConductivity = 0.09f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF1E1B4B.toInt(),
+        accentColor = 0xFF6366F1.toInt(),
+        description = "Reinforced dark volcanic mineral wall. Resists moderate explosions and holds molten Lava safely up to 1,650°C."
     );
 
     val isCustomSlot: Boolean get() = id in 43..46
 
     fun effectiveDisplayName(): String = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.name ?: displayName else displayName
     fun effectiveFormula(): String = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.formula ?: formula else formula
-    fun effectiveBaseColor(): Int = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.baseColor ?: baseColor else baseColor
-    fun effectiveAccentColor(): Int = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.accentColor ?: accentColor else accentColor
+    fun effectiveBaseColor(): Int = when {
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.baseColor ?: baseColor
+        this == CONCRETE -> BlockConfigRegistry.concreteBaseColor
+        else -> baseColor
+    }
+    fun effectiveAccentColor(): Int = when {
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.accentColor ?: accentColor
+        this == CONCRETE -> BlockConfigRegistry.concreteAccentColor
+        else -> accentColor
+    }
     fun effectiveDensity(): Float = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.density ?: density else density
     fun effectiveViscosity(): Int = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.viscosity ?: viscosity else viscosity
-    fun effectiveFlashPointC(): Float? = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.flashPointC ?: flashPointC else flashPointC
-    fun effectiveAutoIgnitionC(): Float? = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.autoIgnitionC ?: autoIgnitionC else autoIgnitionC
+    fun effectiveFlashPointC(): Float? = when {
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.flashPointC ?: flashPointC
+        this == EXPLODER -> BlockConfigRegistry.exploderFlashPointC()
+        else -> flashPointC
+    }
+    fun effectiveAutoIgnitionC(): Float? = when {
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.autoIgnitionC ?: autoIgnitionC
+        this == EXPLODER -> BlockConfigRegistry.exploderTriggerTempC()
+        else -> autoIgnitionC
+    }
     fun effectiveBoilingPointC(): Float? = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.boilingPointC ?: boilingPointC else boilingPointC
-    fun effectiveCombustionTempC(): Float = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.combustionTempC ?: combustionTempC else combustionTempC
-    fun effectiveBurnRatePerTick(): Float = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.burnRatePerTick ?: burnRatePerTick else burnRatePerTick
+    fun effectiveCombustionTempC(): Float = when {
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.combustionTempC ?: combustionTempC
+        this == EXPLODER -> BlockConfigRegistry.exploderPeakTempC()
+        else -> combustionTempC
+    }
+    fun effectiveBurnRatePerTick(): Float = when {
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.burnRatePerTick ?: burnRatePerTick
+        this == EXPLODER -> BlockConfigRegistry.exploderBurnRate()
+        else -> burnRatePerTick
+    }
     fun effectiveFlameColorStyle(): Byte = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.flameColorStyle ?: flameColorStyle else flameColorStyle
     fun effectiveProducesSmoke(): Boolean = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.producesSmoke ?: producesSmoke else producesSmoke
     fun effectiveIsOxidizer(): Boolean = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.isOxidizer ?: isOxidizer else isOxidizer

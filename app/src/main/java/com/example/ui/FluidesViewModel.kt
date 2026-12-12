@@ -16,6 +16,7 @@ import com.example.data.GridCodec
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.data.SimulationRepository
+import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.BrushSizeScale
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
@@ -77,6 +78,7 @@ data class FluidesUiState(
     val showPagesSheet: Boolean = false,
     val showMaterialSheet: Boolean = false,
     val showCreatePageDialog: Boolean = false,
+    val showSaveAsDialog: Boolean = false,
     val pageBeingEdited: SimulationPageEntity? = null,
     val pagePendingDelete: SimulationPageEntity? = null,
     val inspectMaterial: MaterialType? = null,
@@ -88,7 +90,10 @@ data class FluidesUiState(
     val selectedQuickCategory: MaterialCategory? = null,
     val isAutoPouring: Boolean = false,
     val autoPourStatusText: String? = null,
-    val customFuelsVersion: Int = 0
+    val customFuelsVersion: Int = 0,
+    val showConcreteColorDialog: Boolean = false,
+    val showExploderConfigDialog: Boolean = false,
+    val blockConfigsVersion: Int = 0
 )
 
 class FluidesViewModel(
@@ -135,24 +140,46 @@ class FluidesViewModel(
 
     init {
         CustomFuelRegistry.loadFromPrefs(application)
+        BlockConfigRegistry.loadFromPrefs(application)
         registerGravitySensor()
         viewModelScope.launch {
+            val prefs = application.getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
             val seededId = withContext(Dispatchers.IO) {
                 repository.ensureSeeded()
             }
-            val currentPages = repository.allPages.first()
+            var currentPages = repository.allPages.first()
+            if (!prefs.getBoolean("default_blank_page_v1", false)) {
+                val hasBlank = currentPages.any {
+                    it.name.equals("Blank Page", ignoreCase = true) ||
+                        it.name.equals("Blank Chamber", ignoreCase = true) ||
+                        it.particleCount == 0
+                }
+                if (!hasBlank) {
+                    withContext(Dispatchers.IO) {
+                        repository.createPage(
+                            name = "Blank Page",
+                            notes = "Empty 2D sandbox chamber ready for building.",
+                            scenario = PresetScenario.BLANK
+                        )
+                    }
+                    currentPages = repository.allPages.first()
+                }
+                prefs.edit().putBoolean("default_blank_page_v1", true).apply()
+            }
             val initial = if (seededId > 0L) {
                 currentPages.firstOrNull { it.id == seededId } ?: currentPages.firstOrNull()
             } else {
-                currentPages.firstOrNull()
+                currentPages.firstOrNull {
+                    it.name.equals("Blank Page", ignoreCase = true) || it.name.equals("Blank Chamber", ignoreCase = true)
+                } ?: currentPages.firstOrNull()
             }
             if (initial != null) {
                 loadPageIntoEngine(initial)
             } else {
                 val createdId = withContext(Dispatchers.IO) {
                     repository.createPage(
-                        name = "Chamber 01",
-                        notes = "2D fluid & thermodynamics sandbox.",
+                        name = "Blank Page",
+                        notes = "Empty 2D sandbox chamber ready for building.",
                         scenario = PresetScenario.BLANK
                     )
                 }
@@ -160,7 +187,6 @@ class FluidesViewModel(
                 if (created != null) loadPageIntoEngine(created)
             }
             startSimulationLoop()
-            startAutoSaveLoop()
         }
     }
 
@@ -249,15 +275,24 @@ class FluidesViewModel(
         }
     }
 
-    private fun startAutoSaveLoop() {
-        viewModelScope.launch {
-            while (isActive) {
-                delay(12_000L)
-                if (_uiState.value.hasUnsavedChanges) {
-                    saveActivePage(showToast = false)
-                }
-            }
+    private fun snapshotEngineForExport(page: SimulationPageEntity): SimulationPageEntity {
+        val snap = synchronized(engineLock) {
+            EngineSaveSnapshot(
+                encoded = GridCodec.encode(engine),
+                particleCount = engine.activeParticleCount,
+                ambientTempC = engine.ambientTempC,
+                gravityScale = engine.gravityScale,
+                width = engine.width,
+                height = engine.height
+            )
         }
+        return page.copy(
+            ambientTempC = snap.ambientTempC,
+            gravityScale = snap.gravityScale,
+            compressedGridBase64 = snap.encoded,
+            particleCount = snap.particleCount,
+            updatedAt = System.currentTimeMillis()
+        )
     }
 
     fun stepOnce() {
@@ -500,24 +535,68 @@ class FluidesViewModel(
                 probeSample = null,
                 hasUnsavedChanges = true,
                 frameTick = it.frameTick + 1L,
-                statusBanner = "Page cleared"
+                statusBanner = "Canvas cleared (tap Save to overwrite blueprint)"
             )
         }
-        saveActivePage(showToast = false)
+    }
+
+    fun setSaveAsDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showSaveAsDialog = visible) }
     }
 
     fun saveActivePage(showToast: Boolean = true) {
         val active = _uiState.value.activePage ?: return
         viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.Default) {
+                snapshotEngineForExport(active)
+            }
             withContext(Dispatchers.IO) {
-                repository.savePageSnapshot(active, engine)
+                repository.updatePageSnapshotDirect(snapshot)
             }
             val refreshed = withContext(Dispatchers.IO) { repository.getPage(active.id) }
             _uiState.update {
                 it.copy(
-                    activePage = refreshed ?: active,
+                    activePage = refreshed ?: snapshot,
                     hasUnsavedChanges = false,
-                    statusBanner = if (showToast) "Saved \"${(refreshed ?: active).name}\"" else it.statusBanner
+                    statusBanner = if (showToast) "Saved \"${(refreshed ?: snapshot).name}\"" else it.statusBanner
+                )
+            }
+        }
+    }
+
+    fun saveAsNewPage(name: String, notes: String) {
+        viewModelScope.launch {
+            val snap = withContext(Dispatchers.Default) {
+                synchronized(engineLock) {
+                    EngineSaveSnapshot(
+                        encoded = GridCodec.encode(engine),
+                        particleCount = engine.activeParticleCount,
+                        ambientTempC = engine.ambientTempC,
+                        gravityScale = engine.gravityScale,
+                        width = engine.width,
+                        height = engine.height
+                    )
+                }
+            }
+            val newId = withContext(Dispatchers.IO) {
+                repository.insertSnapshotAsNewPage(
+                    name = name,
+                    notes = notes,
+                    ambientTempC = snap.ambientTempC,
+                    gravityScale = snap.gravityScale,
+                    gridWidth = snap.width,
+                    gridHeight = snap.height,
+                    compressedGridBase64 = snap.encoded,
+                    particleCount = snap.particleCount
+                )
+            }
+            val created = withContext(Dispatchers.IO) { repository.getPage(newId) }
+            _uiState.update {
+                it.copy(
+                    activePage = created ?: it.activePage,
+                    showSaveAsDialog = false,
+                    hasUnsavedChanges = false,
+                    statusBanner = "Saved new blueprint \"${created?.name ?: name}\""
                 )
             }
         }
@@ -579,23 +658,80 @@ class FluidesViewModel(
         _uiState.update { it.copy(showHelpSheet = visible) }
     }
 
+    fun setConcreteColorDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showConcreteColorDialog = visible) }
+    }
+
+    fun updateConcreteColor(baseColor: Int) {
+        BlockConfigRegistry.updateConcreteColor(getApplication(), baseColor)
+        synchronized(engineLock) {
+            engine.renderPixels()
+            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+        }
+        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        _uiState.update {
+            it.copy(
+                selectedMaterial = MaterialType.CONCRETE,
+                toolMode = ToolMode.PEN,
+                showConcreteColorDialog = false,
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                frameTick = it.frameTick + 1L,
+                statusBanner = "Solid Concrete color updated"
+            )
+        }
+    }
+
+    fun resetConcreteColor() {
+        BlockConfigRegistry.resetConcreteColor(getApplication())
+        synchronized(engineLock) {
+            engine.renderPixels()
+            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+        }
+        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        _uiState.update {
+            it.copy(
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                frameTick = it.frameTick + 1L,
+                statusBanner = "Solid Concrete reset to default gray"
+            )
+        }
+    }
+
+    fun setExploderConfigDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showExploderConfigDialog = visible) }
+    }
+
+    fun updateExploderConfig(power: Int, sensitivity: Int) {
+        BlockConfigRegistry.updateExploderConfig(getApplication(), power, sensitivity)
+        _uiState.update {
+            it.copy(
+                selectedMaterial = MaterialType.EXPLODER,
+                toolMode = ToolMode.PEN,
+                showExploderConfigDialog = false,
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                statusBanner = "Exploder tuned: Power $power/10 • Sensitivity $sensitivity/10"
+            )
+        }
+    }
+
     fun startFromHome() {
         _uiState.update { it.copy(showHomeMenu = false) }
     }
 
     fun openProjectFromHome(page: SimulationPageEntity) {
-        if (page.id == _uiState.value.activePage?.id) {
-            _uiState.update { it.copy(showHomeMenu = false) }
-        } else {
-            selectPage(page)
-            _uiState.update { it.copy(showHomeMenu = false) }
+        viewModelScope.launch {
+            val fresh = withContext(Dispatchers.IO) { repository.getPage(page.id) } ?: page
+            loadPageIntoEngine(fresh)
+            _uiState.update {
+                it.copy(
+                    showHomeMenu = false,
+                    showPagesSheet = false
+                )
+            }
         }
     }
 
     fun returnToHomeMenu() {
-        if (_uiState.value.hasUnsavedChanges) {
-            saveActivePage(showToast = false)
-        }
         _uiState.update {
             it.copy(
                 showHomeMenu = true,
@@ -603,7 +739,10 @@ class FluidesViewModel(
                 showMaterialSheet = false,
                 showAutoPourSheet = false,
                 showAutoPowderMixSheet = false,
-                showCustomFuelSheet = false
+                showCustomFuelSheet = false,
+                showSaveAsDialog = false,
+                showConcreteColorDialog = false,
+                showExploderConfigDialog = false
             )
         }
     }
@@ -616,11 +755,8 @@ class FluidesViewModel(
 
     fun exportProjectFluds(page: SimulationPageEntity, uri: Uri, contentResolver: ContentResolver) {
         viewModelScope.launch {
-            val exportTarget = if (page.id == _uiState.value.activePage?.id) {
-                withContext(Dispatchers.IO) {
-                    repository.savePageSnapshot(page, engine)
-                    repository.getPage(page.id) ?: page
-                }
+            val exportTarget = if (!_uiState.value.showHomeMenu && page.id == _uiState.value.activePage?.id) {
+                withContext(Dispatchers.Default) { snapshotEngineForExport(page) }
             } else {
                 page
             }
@@ -637,7 +773,6 @@ class FluidesViewModel(
             }
             _uiState.update {
                 it.copy(
-                    hasUnsavedChanges = if (page.id == it.activePage?.id && success) false else it.hasUnsavedChanges,
                     statusBanner = if (success) "Exported \"${exportTarget.name}.fluds\"" else "Could not export .fluds file"
                 )
             }
@@ -905,13 +1040,7 @@ class FluidesViewModel(
     }
 
     fun selectPage(page: SimulationPageEntity) {
-        val current = _uiState.value.activePage
         viewModelScope.launch {
-            if (current != null && current.id != page.id && _uiState.value.hasUnsavedChanges) {
-                withContext(Dispatchers.IO) {
-                    repository.savePageSnapshot(current, engine)
-                }
-            }
             val fresh = withContext(Dispatchers.IO) { repository.getPage(page.id) } ?: page
             loadPageIntoEngine(fresh)
             _uiState.update {
@@ -930,13 +1059,7 @@ class FluidesViewModel(
         ambientTempC: Float,
         gravityScale: Float
     ) {
-        val current = _uiState.value.activePage
         viewModelScope.launch {
-            if (current != null && _uiState.value.hasUnsavedChanges) {
-                withContext(Dispatchers.IO) {
-                    repository.savePageSnapshot(current, engine)
-                }
-            }
             val id = withContext(Dispatchers.IO) {
                 repository.createPage(
                     name = name,
@@ -1090,4 +1213,13 @@ private data class EngineStatsSnapshot(
     val liquidParticles: Int,
     val avgTempC: Float,
     val maxTempC: Float
+)
+
+private data class EngineSaveSnapshot(
+    val encoded: String,
+    val particleCount: Int,
+    val ambientTempC: Float,
+    val gravityScale: Float,
+    val width: Int,
+    val height: Int
 )

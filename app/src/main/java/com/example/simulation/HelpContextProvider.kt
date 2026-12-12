@@ -11,9 +11,9 @@ object HelpContextProvider {
 ## 1. Quick Overview & Controls
 
 ### Main Menu (Welcome Home)
-- **Start**: Launches straight into your active or most recent simulation project.
-- **Saved Projects**: Browse all saved sandbox chambers (shows particle count, ambient temperature, gravity, and last edited time). Tap any card to open it.
-- **New Project**: Create a fresh chamber from 6 starter templates (`Blank Chamber`, `Rocket Engine Nozzle`, `Hydrocarbon Density Tower`, `Magma vs. Cryo Boiler`, `Hypergolic Propellant Lab`, `Powder & Spark Lab`) with custom ambient temperature (`-150°C` to `200°C`) and gravity (`Earth 1G`, `Lunar 0.35G`, `Zero-G`, `Inverted -1G`).
+- **Start**: Launches straight into your active chamber (`Blank Page` by default on launch).
+- **Saved Projects**: Browse all saved blueprints (shows live thumbnail preview, particle count, ambient temperature, gravity, and last saved time). Tap any card to load a clean copy of its saved blueprint state.
+- **New Project**: Create a fresh blueprint from 6 starter templates (`Blank Chamber`, `Rocket Engine Nozzle`, `Hydrocarbon Density Tower`, `Magma vs. Cryo Boiler`, `Hypergolic Propellant Lab`, `Powder & Spark Lab`) with custom ambient temperature (`-150°C` to `200°C`) and gravity (`Earth 1G`, `Lunar 0.35G`, `Zero-G`, `Inverted -1G`).
 - **Import / Export `.fluds`**: Share or back up any project as a portable `.fluds` file using the system file picker (no extra permissions needed).
 - **Help**: Opens this complete in-game reference manual.
 - **Copy Help Context**: Copies this complete reference manual to your clipboard.
@@ -24,19 +24,19 @@ object HelpContextProvider {
 - **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), `Flameability XX/YY` (if flammable), and burning status.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
 - **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 64-item sheet with category filter chips, `Flameability XX/YY` badges, and Info buttons.
-- **Auto Powder Mix Shortcut (`Grain` icon)**: Opens the automatic powder recipe dispenser.
-- **Flame Shortcut (`Fire` icon)**: One-tap switch to `Flame` for lighting fuels or powders.
-- **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the chamber cleanly.
+- **All (Material Palette)**: Opens the full 72-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons.
+- **Quick Shortcuts Row (`Water`, `Wall`, `Flame`, `Mix`)**: Instant 1-tap shortcuts to `Water`, `Brick Wall`, `Flame`, and `Auto Powder Mix`, plus contextual **Color** / **Tune** buttons when `Solid Concrete` or `Exploder Block` is active.
+- **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the live chamber cleanly.
 
 ### Top Bar & 3-Dot Lab Menu
+- **Save & Save As (`Save` icon)**: Blueprints **never** overwrite automatically while you play, mix, or exit. Tap **Save** to overwrite the open blueprint with your current canvas, or tap **Save As...** to enter a new name and save it as a separate blueprint without modifying the original.
 - **Play / Pause & Speed**: Tap the speed chip (`1x` / `2x`) or long-press for `0.5x`, `1x`, `2x`, `3x`, `4x`. When paused, **Step 1 Frame** advances a single physics tick.
 - **Auto-Pour Fluids (mL)**: Dispense exact mL/L volumes of multiple liquids in **Pre-Blended** or **Sequential Drop** mode.
 - **Auto Powder Mix (Recipes)**: Select a powder recipe, choose **Blend & Craft** or **Raw Ratio Grains**, pick `80–600` grains, and let the dispenser interleave exact ratios.
 - **Custom Fuel Designer**: Customize Slots `A–D` (`Custom Blend A–D`) with your own name, formula, color, density, viscosity, flash point, burn speed, flame color, miscibility, smoke, and oxidiser flag.
 - **IR Thermal Vision**: Switches rendering to a live temperature heatmap (`-269°C` deep violet/blue up to `2,750°C+` white-hot).
 - **Phone Tilt Gravity**: Uses your phone's accelerometer to tilt gravity dynamically.
-- **Pages Manager / Save / Rename & Edit / Home**: Switch chambers, save snapshots, edit ambient temperature/gravity, or return to the Main Menu.
+- **Pages Manager / Rename & Edit / Main Menu**: Switch blueprints, edit ambient temperature/gravity, export `.fluds`, or return to the Main Menu without overwriting saved blueprints.
 
 ---
 
@@ -70,10 +70,10 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
    - Immiscible liquids separate cleanly by density.
 5. **Phase Changes & Extreme Heat**:
    - `Water` freezes to `Ice` (`≤ 0°C`) and boils to `Steam` (`≥ 100°C`); `Steam` cools back into falling `Water` (`≤ 96°C`).
-   - `Tin` (`Sn`) melts into liquid `Molten Tin` at `232°C` and solidifies back into `Tin` below `228°C`.
+   - `Tin Powder` (`Sn`) melts into liquid `Molten Tin` at `232°C` and solidifies back into `Tin Powder` below `228°C`.
    - `Lava` solidifies into `Basalt Wall` (`≤ 650°C`); `Basalt Wall` melts into `Lava` (`≥ 1,280°C`).
    - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`); `Lab Glass` melts into `Lava` (`≥ 1,850°C`).
-   - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor` and `Basalt Wall` into `Lava` above `1,220°C`.
+   - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor`, `Copper Pipe Wall`, `Brick Wall`, and `Basalt Wall` into `Lava` above `1,220°C`.
 6. **Chemical, Nuclear & Pyrotechnic Rules**:
    - **Nuclear Fission & Lead Shielding**: Clustering `Uranium-235` (`2+` neighbors) or `Plutonium-239` triggers self-sustaining fission heat (`2,200–2,850°C`) and emits ionizing radiation sparks that boil nearby `Water`. Surrounding cores with `Lead Shield` (`Pb`) absorbs radiation sparks and damps runaway fission heat.
    - **Alkali Metals + Water**: Dropping `Sodium` or `Lithium` onto `Water`, `Ice`, or acids triggers rapid exothermic reactions—`Sodium` pops with a shockwave & golden sparks, while `Lithium` fizzes crimson-magenta flames.
@@ -87,7 +87,7 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
 
 ---
 
-## 4. Complete Material Catalog (64 Selectable Items + 6 Automatic States)
+## 4. Complete Material Catalog (72 Selectable Items + 6 Automatic States)
 
 ### Category 1: Fuels & Oils (16)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns top-down with smoke.
@@ -151,12 +151,20 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 ### Category 7: Fire, Sparks & Thermal (6)
 - **Lava** (`SiO₂(l)`) — Non-flammable — `ρ 2.80` • `1,150°C` molten rock; ignites fuels, boils water, solidifies into `Basalt Wall` below `650°C`.
 - **Flame** (`Plasma`) — Non-flammable — `920°C` rising fire; boils water on contact and ignites flammable materials past their flash point.
-- **Blue Plasma Flame** (`O₂-Flame`) — Non-flammable — `1,650°C` intense oxygen-rich blue flame element; rapidly melts `Tin`, ignites `Thermite`, and boils water.
+- **Blue Plasma Flame** (`O₂-Flame`) — Non-flammable — `1,650°C` intense oxygen-rich blue flame element; rapidly melts `Tin Powder`, ignites `Thermite`, and boils water.
 - **Emerald Chem Flame** (`Cu/B-Flame`) — Non-flammable — `1,350°C` copper-boron chemical flame element; burns vivid emerald-green.
 - **Igniter Torch** (`1800°C`) — Non-flammable — Fixed `1,800°C` solid heater block for boilers, nozzles, and high-temp ignition.
 - **Spark Ember** (`Spark`) — Non-flammable — Ballistic `1,450°C` glowing ember that arcs under gravity, bounces off walls, and lights metals & powders.
 
-### Category 8: Walls & Solids (4)
+### Category 8: Walls & Solids (12)
+- **Solid Concrete** (`CaSiO₃`) — Non-flammable — Color-customizable structural concrete wall (only Concrete supports color customization; defaults to gray). Melts above `1,650°C`.
+- **Brick Wall** (`Al₂O₃·SiO₂`) — Non-flammable — Kiln-fired masonry terracotta brick wall with mortar pattern; melts into `Lava` above `1,520°C`.
+- **Indestructible** (`Absolute`) — Non-flammable — Unbreakable armored barrier immune to blasts, `Nitric Acid`, thermite, lava, and all temperatures (use Eraser to remove).
+- **Wood Plank** (`Timber`) — `Flameability 11/45` — Structural timber barrier that holds liquids dry until lit by fire or lava, burning steadily into `Wood Ash` & `Charcoal Dust`.
+- **Exploder Block** (`HE-Core`) — `Flameability 76/34` — Programmable high-explosive solid block (defaults shown; editable **Explosiveness `1–10`** and **Lighting-Up Sensitivity `1–10`** update its live `Flameability XX/YY`).
+- **Thermal Ceramic** (`ZrO₂-Tile`) — Non-flammable — Aerospace `1%` conductivity thermal insulator tile; resists `Nitric Acid` and withstands up to `2,500°C`.
+- **Copper Pipe Wall** (`Cu(s)`) — Non-flammable — `98%` conductivity copper exchanger wall; conducts heat faster than steel, tints flames emerald-green, and melts at `1,085°C`.
+- **Obsidian** (`Volcanic`) — Non-flammable — Blast-resistant dark volcanic mineral wall; holds molten `Lava` safely up to `1,650°C`.
 - **Basalt Wall** (`SiO₂(s)`) — Non-flammable — Stone tank/nozzle wall; melts into `Lava` above `1,280°C`.
 - **Steel Conductor** (`Fe-C`) — Non-flammable — `92%` conductivity alloy wall; transfers heat rapidly across walls and decomposes `H₂O₂`.
 - **Lab Glass** (`Borosilicate`) — Non-flammable — `5%` conductivity insulated glass; resists `Nitric Acid` corrosion.
@@ -166,7 +174,7 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Uranium-235** (`²³⁵U`) — Non-flammable — `ρ 19.10` • Ultra-dense radioactive fissile metal; clusters self-heat up to `2,200°C`, boil water, and emit ionizing radiation sparks (shielded by `Lead Shield`).
 - **Plutonium-239** (`²³⁹Pu`) — Non-flammable — `ρ 19.86` • Supercritical actinide; surges with Cherenkov cyan fission heat (`2,850°C`) and intense radiation sparks (shielded by `Lead Shield`).
 - **Radium-226** (`²²⁶Ra`) — Non-flammable — `ρ 5.50` • Radioluminescent element; glows neon green and emits steady decay warmth & green radiation sparks.
-- **Tin** (`Sn`) — Non-flammable — `ρ 7.31` • Silvery low-melting metal; melts cleanly into liquid `Molten Tin` at `232°C` and freezes solid again below `228°C`.
+- **Tin Powder** (`Sn`) — Non-flammable — `ρ 7.31` • Silvery low-melting metal powder; melts cleanly into liquid `Molten Tin` at `232°C` and freezes solid again below `228°C`.
 - **Sodium** (`Na`) — `Flameability 29/35` — `ρ 0.97` • Reactive alkali metal; barely floats on `Water` and pops explosively with golden sparks on Water or acid contact.
 - **Lithium** (`Li`) — `Flameability 24/40` — `ρ 0.53` • Lightest solid metal; floats high on oils & `Water`, fizzing crimson-magenta flames upon touching Water.
 - **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
@@ -175,7 +183,7 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 ### Automatic Simulation States (6 Non-Selectable Phase & Gas States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
 - **Steam** (`H₂O(g)`): Rising water vapor that condenses back into falling `Water` below `96°C`.
-- **Molten Tin** (`Sn(l)`): Liquid molten silver-pewter metal formed when `Tin` is heated above `232°C`; solidifies back below `228°C`.
+- **Molten Tin** (`Sn(l)`): Liquid molten silver-pewter metal formed when `Tin Powder` is heated above `232°C`; solidifies back below `228°C`.
 - **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons, smoke flares, and phosphorus.
 - **Rocket Exhaust** (`Plasma Jet`): `2,200°C` propulsion plume from `Hydrox`, `Hydrazine`, and `LOX`.
 - **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `LN₂`, `LOX`, and `Superfluid Helium`.
