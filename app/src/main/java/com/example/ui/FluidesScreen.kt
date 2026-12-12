@@ -55,6 +55,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -649,11 +650,22 @@ private fun QuickMaterialStrip(
     var showCategoryMenu by remember { mutableStateOf(false) }
     val allOrdered = remember {
         listOf(
-            // Thermal & Sparks
+            // Thermal & Flame Elements
             MaterialType.FIRE,
+            MaterialType.BLUE_FLAME,
+            MaterialType.CHEMICAL_FLAME,
             MaterialType.SPARK,
             MaterialType.TORCH,
             MaterialType.LAVA,
+            // Chemical & Radioactive Elements
+            MaterialType.URANIUM,
+            MaterialType.PLUTONIUM,
+            MaterialType.RADIUM,
+            MaterialType.TIN,
+            MaterialType.SODIUM,
+            MaterialType.LITHIUM,
+            MaterialType.PHOSPHORUS,
+            MaterialType.LEAD,
             // Base & Metal Powders
             MaterialType.SAND,
             MaterialType.ALUMINUM_DUST,
@@ -722,6 +734,7 @@ private fun QuickMaterialStrip(
     val categoryOptions = remember {
         listOf<Pair<MaterialCategory?, String>>(
             null to "All Lists",
+            MaterialCategory.ELEMENTS to "Elements & Nuclear",
             MaterialCategory.POWDERS_BASE to "Base Powders",
             MaterialCategory.POWDERS_REACTIVE to "Craft Powders",
             MaterialCategory.FUELS to "Fuels & Oils",
@@ -782,17 +795,33 @@ private fun QuickMaterialStrip(
             items(quickList, key = { it.name }) { mat ->
                 val isSelected = mat == selectedMaterial && toolMode == ToolMode.PEN
                 val labelText = remember(mat, customFuelsVersion) {
-                    mat.effectiveDisplayName().substringBefore(" (")
+                    val baseName = mat.effectiveDisplayName().substringBefore(" (")
+                    val flameCode = mat.effectiveFlameabilityCode()
+                    if (flameCode != null) "$baseName $flameCode" else baseName
                 }
                 val swatchColor = remember(mat, customFuelsVersion) {
                     mat.composeBaseColor
                 }
+                val nameColor = remember(mat, customFuelsVersion) {
+                    mat.composeReadableNameColor
+                }
                 FilterChip(
                     selected = isSelected,
                     onClick = { onSelectMaterial(mat) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = nameColor.copy(alpha = 0.22f),
+                        selectedLabelColor = nameColor,
+                        labelColor = nameColor
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        selectedBorderColor = nameColor.copy(alpha = 0.72f)
+                    ),
                     label = {
                         Text(
                             text = labelText,
+                            color = nameColor,
                             maxLines = 1
                         )
                     },

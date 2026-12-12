@@ -187,7 +187,8 @@ fun AutoPourMixSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = item.material.effectiveDisplayName(),
-                                        style = MaterialTheme.typography.titleSmall
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = item.material.composeReadableNameColor
                                     )
                                     Text(
                                         text = "ρ ${item.material.effectiveDensity()} g/cm³ • ${item.material.effectiveFormula()}",
@@ -280,7 +281,12 @@ fun AutoPourMixSheet(
                                         .background(mat.composeBaseColor)
                                 )
                             },
-                            label = { Text(mat.effectiveDisplayName().substringBefore(" (")) }
+                            label = {
+                                Text(
+                                    text = mat.effectiveDisplayName().substringBefore(" ("),
+                                    color = mat.composeReadableNameColor
+                                )
+                            }
                         )
                     }
                 }
@@ -796,7 +802,8 @@ fun AutoPowderMixSheet(
                                 )
                                 Text(
                                     text = ing.material.effectiveDisplayName(),
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ing.material.composeReadableNameColor
                                 )
                                 Text(
                                     text = "(${ing.partsLabel})",

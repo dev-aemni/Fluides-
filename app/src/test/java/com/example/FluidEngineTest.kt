@@ -743,6 +743,14 @@ class FluidEngineTest {
         val help = com.example.simulation.HelpContextProvider.FULL_HELP_CONTEXT
         assertTrue("Help context must contain Flameability explanation", help.contains("Flameability XX/YY"))
         assertTrue("Help context must document .fluds import/export", help.contains(".fluds"))
+        assertTrue("Help context must state item name color key on opening line", help.contains("colored in its exact in-game simulation color"))
+        assertTrue("Help context must not suggest pasting to external assistants", !help.contains("pasting", ignoreCase = true) && !help.contains("assistant", ignoreCase = true))
+
+        for (mat in MaterialType.entries) {
+            val readable = mat.composeReadableNameColor
+            val lum = 0.2126f * readable.red + 0.7152f * readable.green + 0.0722f * readable.blue
+            assertTrue("Material ${mat.name} readable color luminance ($lum) must stay legible on dark UI", lum >= 0.25f)
+        }
 
         for (mat in MaterialType.paletteMaterials) {
             val name = mat.effectiveDisplayName()
@@ -797,6 +805,176 @@ class FluidEngineTest {
         val addedMax = largeEngine.paintDisc(16, 16, scale.radiusCellsForLevel(50), MaterialType.WATER)
         assertTrue("Level 50 (50.0L) should paint ~225 px, got $addedMax", addedMax in 215..235)
     }
+
+    @Test
+    fun drawingLiquidPowderAndSolidReplacesExistingItemsCleanly() {
+        val engine = FluidEngine(width = 24, height = 24)
+        engine.paintDisc(12, 12, radius = 3, material = MaterialType.SAND)
+        engine.paintDisc(12, 16, radius = 2, material = MaterialType.KEROSENE)
+        engine.paintDisc(12, 8, radius = 2, material = MaterialType.BASALT)
+
+        // Pouring Water cuts through and replaces Sand, Kerosene, and Basalt
+        val replacedWithWater = engine.paintLine(12, 7, 12, 17, radius = 1, material = MaterialType.WATER)
+        assertTrue("Drawing Water across existing materials should replace cells, got $replacedWithWater", replacedWithWater >= 15)
+        assertTrue(engine.types[12 * 24 + 12] == MaterialType.WATER.id)
+        assertTrue(engine.types[16 * 24 + 12] == MaterialType.WATER.id)
+        assertTrue(engine.types[8 * 24 + 12] == MaterialType.WATER.id)
+
+        // Drawing Tin and Uranium replaces existing Water cleanly
+        val replacedWithTin = engine.paintDisc(12, 12, radius = 1, material = MaterialType.TIN)
+        assertTrue("Expected 5 replaced cells with Tin, got $replacedWithTin", replacedWithTin == 5)
+        assertTrue(engine.types[12 * 24 + 12] == MaterialType.TIN.id)
+
+        val replacedWithUranium = engine.paintDisc(12, 12, radius = 0, material = MaterialType.URANIUM)
+        assertTrue("Expected 1 replaced cell with Uranium, got $replacedWithUranium", replacedWithUranium == 1)
+        assertTrue(engine.types[12 * 24 + 12] == MaterialType.URANIUM.id)
+
+        // Drawing the same material again adds 0 duplicates
+        assertTrue(engine.paintDisc(12, 12, radius = 0, material = MaterialType.URANIUM) == 0)
+    }
+
+    @Test
+    fun tinMeltsAbove232AndSolidifiesBelow228() {
+        val engine = FluidEngine(width = 16, height = 16)
+        for (x in 5..10) {
+            engine.types[12 * 16 + x] = MaterialType.BASALT.id
+            engine.temps[12 * 16 + x] = 280f
+        }
+        for (x in 7..9) {
+            val idx = 11 * 16 + x
+            engine.types[idx] = MaterialType.TIN.id
+            engine.temps[idx] = 340f
+        }
+
+        repeat(4) { engine.step() }
+        assertTrue("Tin above 232°C should melt into Molten Tin", countMaterial(engine, MaterialType.MOLTEN_TIN) >= 1)
+
+        // Cool all molten tin cells below 228°C and step
+        for (i in 0 until engine.size) {
+            if (engine.types[i] == MaterialType.MOLTEN_TIN.id) {
+                engine.temps[i] = 180f
+            }
+        }
+        repeat(4) { engine.step() }
+        assertTrue("Molten Tin cooled below 228°C should solidify back to Tin", countMaterial(engine, MaterialType.TIN) >= 1)
+    }
+
+    @Test
+    fun uraniumClusterFissionHeatsAndLeadBlocksRadiationSparks() {
+        val engine = FluidEngine(width = 20, height = 20)
+        for (x in 5..14) engine.types[15 * 20 + x] = MaterialType.BASALT.id
+        for (y in 12..14) {
+            for (x in 8..11) {
+                val idx = y * 20 + x
+                engine.types[idx] = MaterialType.URANIUM.id
+                engine.temps[idx] = 30f
+            }
+        }
+
+        var sawSpark = false
+        repeat(30) {
+            engine.step()
+            if (countMaterial(engine, MaterialType.SPARK) > 0) sawSpark = true
+        }
+        assertTrue("Clustered Uranium should self-heat above 200°C (maxTemp=${engine.maxTempC})", engine.maxTempC > 200f)
+        assertTrue("Clustered Uranium should emit radiation sparks", sawSpark)
+
+        // Surround a Plutonium core with Lead Shield wall and verify sparks are absorbed by Lead
+        val shieldEngine = FluidEngine(width = 16, height = 16)
+        for (y in 6..10) {
+            for (x in 6..10) {
+                val isBorder = y == 6 || y == 10 || x == 6 || x == 10
+                val idx = y * 16 + x
+                shieldEngine.types[idx] = if (isBorder) MaterialType.LEAD.id else MaterialType.PLUTONIUM.id
+                shieldEngine.temps[idx] = 22f
+            }
+        }
+        repeat(20) { shieldEngine.step() }
+        var sparksOutsideBox = 0
+        for (y in 0 until 16) {
+            for (x in 0 until 16) {
+                if ((y < 6 || y > 10 || x < 6 || x > 10) && shieldEngine.types[y * 16 + x] == MaterialType.SPARK.id) {
+                    sparksOutsideBox++
+                }
+            }
+        }
+        assertTrue("Lead Shield wall must block ionizing sparks from escaping (escaped=$sparksOutsideBox)", sparksOutsideBox == 0)
+    }
+
+    @Test
+    fun sodiumReactsWithWaterAndPhosphorusAutoIgnitesOnlyWhenDry() {
+        val naEngine = FluidEngine(width = 16, height = 16)
+        for (x in 4..11) naEngine.types[12 * 16 + x] = MaterialType.BASALT.id
+        naEngine.types[11 * 16 + 7] = MaterialType.WATER.id
+        naEngine.temps[11 * 16 + 7] = 22f
+        naEngine.types[11 * 16 + 8] = MaterialType.SODIUM.id
+        naEngine.temps[11 * 16 + 8] = 22f
+        naEngine.life[11 * 16 + 8] = 100
+
+        var sawNaReaction = false
+        repeat(15) {
+            naEngine.step()
+            if (countMaterial(naEngine, MaterialType.FIRE) > 0 || countMaterial(naEngine, MaterialType.SPARK) > 0) {
+                sawNaReaction = true
+            }
+        }
+        assertTrue("Sodium contacting Water must trigger an exothermic spark/flame reaction", sawNaReaction)
+
+        // Dry White Phosphorus auto-ignites above 34°C
+        val dryP4 = FluidEngine(width = 16, height = 16)
+        for (x in 5..10) dryP4.types[12 * 16 + x] = MaterialType.BASALT.id
+        val pDryIdx = 11 * 16 + 8
+        dryP4.types[pDryIdx] = MaterialType.PHOSPHORUS.id
+        dryP4.temps[pDryIdx] = 42f
+        dryP4.life[pDryIdx] = 100
+        repeat(8) { dryP4.step() }
+        assertTrue(
+            "Dry White Phosphorus at 42°C should auto-ignite (burning=${dryP4.burning[pDryIdx]}, fire=${countMaterial(dryP4, MaterialType.FIRE)})",
+            dryP4.burning[pDryIdx] || countMaterial(dryP4, MaterialType.FIRE) > 0 || countMaterial(dryP4, MaterialType.SMOKE) > 0
+        )
+
+        // Submerged White Phosphorus under Water stays safe at 42°C
+        val wetP4 = FluidEngine(width = 16, height = 16)
+        for (y in 9..13) {
+            wetP4.types[y * 16 + 5] = MaterialType.BASALT.id
+            wetP4.types[y * 16 + 10] = MaterialType.BASALT.id
+        }
+        for (x in 5..10) wetP4.types[13 * 16 + x] = MaterialType.BASALT.id
+        for (y in 10..12) {
+            for (x in 6..9) {
+                val idx = y * 16 + x
+                wetP4.types[idx] = MaterialType.WATER.id
+                wetP4.temps[idx] = 28f
+            }
+        }
+        val pWetIdx = 12 * 16 + 8
+        wetP4.types[pWetIdx] = MaterialType.PHOSPHORUS.id
+        wetP4.temps[pWetIdx] = 42f
+        wetP4.life[pWetIdx] = 100
+        repeat(8) { wetP4.step() }
+        assertTrue("Submerged White Phosphorus under Water must stay non-burning", !wetP4.burning[pWetIdx])
+    }
+
+    @Test
+    fun bluePlasmaAndEmeraldChemFlamesHeatWaterAndRenderDistinctColors() {
+        val engine = FluidEngine(width = 16, height = 20)
+        for (x in 4..11) engine.types[14 * 16 + x] = MaterialType.WATER.id
+        engine.paintDisc(7, 14, radius = 1, material = MaterialType.BLUE_FLAME)
+        engine.step()
+        assertTrue("Blue Plasma Flame should boil adjacent Water into Steam", countMaterial(engine, MaterialType.STEAM) > 0)
+
+        val chemEngine = FluidEngine(width = 12, height = 12)
+        chemEngine.types[6 * 12 + 6] = MaterialType.CHEMICAL_FLAME.id
+        chemEngine.temps[6 * 12 + 6] = 1350f
+        chemEngine.life[6 * 12 + 6] = 30
+        chemEngine.renderPixels()
+        val argb = chemEngine.getRenderedCellArgb(6, 6)
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        assertTrue("Emerald Chem Flame should render strongly green (r=$r, g=$g, b=$b)", g > r && g > b)
+    }
 }
+
 
 

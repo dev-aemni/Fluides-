@@ -375,7 +375,11 @@ fun MaterialSpecsDialog(
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(material.effectiveDisplayName(), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = material.effectiveDisplayName(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = material.composeReadableNameColor
+                    )
                     Text(
                         text = "${material.effectiveFormula()} • ${material.category.label}",
                         style = MaterialTheme.typography.labelSmall,
@@ -399,6 +403,11 @@ fun MaterialSpecsDialog(
                 SpecRow("Specific Heat", "${material.specificHeat} J/(g·K)")
                 SpecRow("Conductivity", "${(material.thermalConductivity * 100).roundToInt()}%")
                 SpecRow("Spawn Temp", "${material.defaultTempC.roundToInt()} °C")
+                material.effectiveFlameabilityCode()?.let { code ->
+                    val xx = material.effectiveFlameabilityBurnXX()
+                    val yy = material.effectiveFlameabilityHeatYY()
+                    SpecRow("Flameability", "$code (Burn $xx / Heat $yy)")
+                }
                 material.effectiveFlashPointC()?.let { SpecRow("Flash Point", "${it.roundToInt()} °C") }
                 material.effectiveAutoIgnitionC()?.let { SpecRow("Auto-Ignition", "${it.roundToInt()} °C") }
                 material.effectiveBoilingPointC()?.let { SpecRow("Boiling Point", "${it.roundToInt()} °C") }

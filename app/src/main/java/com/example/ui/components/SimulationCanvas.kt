@@ -312,14 +312,15 @@ fun SimulationCanvas(
                     )
                     Column {
                         val burningText = if (sample.isBurning) " • BURNING" else ""
+                        val flameText = sample.material.effectiveFlameabilityCode()?.let { " • $it" } ?: ""
                         Text(
                             text = "${sample.material.effectiveDisplayName()} (${sample.material.effectiveFormula()})",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = sample.material.composeReadableNameColor
                         )
                         val tempInt = if (sample.temperatureC.isFinite()) sample.temperatureC.roundToInt() else 22
                         Text(
-                            text = "${tempInt}°C • ${sample.material.effectiveDensity()} g/cm³$burningText",
+                            text = "${tempInt}°C • ${sample.material.effectiveDensity()} g/cm³$flameText$burningText",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

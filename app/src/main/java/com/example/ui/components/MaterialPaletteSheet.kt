@@ -58,6 +58,7 @@ fun MaterialPaletteSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val categories = remember {
         listOf(
+            MaterialCategory.ELEMENTS,
             MaterialCategory.POWDERS_BASE,
             MaterialCategory.POWDERS_REACTIVE,
             MaterialCategory.FUELS,
@@ -155,7 +156,7 @@ private fun MaterialRowCard(
     onSelect: () -> Unit,
     onInspect: () -> Unit
 ) {
-    val flashStr = material.effectiveFlashPointC()?.let { "Flash ${it.roundToInt()}°C" } ?: "Non-flammable"
+    val flameCode = material.effectiveFlameabilityCode()
     val effectiveName = material.effectiveDisplayName()
     val effectiveFormula = material.effectiveFormula()
     val effectiveDensity = material.effectiveDensity()
@@ -194,18 +195,39 @@ private fun MaterialRowCard(
                 ) {
                     Text(
                         text = effectiveName,
-                        style = MaterialTheme.typography.titleSmall
+                        style = MaterialTheme.typography.titleSmall,
+                        color = material.composeReadableNameColor,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Text(
                         text = effectiveFormula,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    if (flameCode != null) {
+                        androidx.compose.material3.Surface(
+                            color = Color(0xFF3B1907),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66F97316))
+                        ) {
+                            Text(
+                                text = flameCode,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFDBA74),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
             },
             supportingContent = {
+                val statusText = if (flameCode != null) {
+                    "Flameability $flameCode • ρ $effectiveDensity g/cm³ • ${material.defaultTempC.roundToInt()}°C"
+                } else {
+                    "ρ $effectiveDensity g/cm³ • ${material.defaultTempC.roundToInt()}°C • Non-flammable"
+                }
                 Text(
-                    text = "ρ $effectiveDensity g/cm³ • ${material.defaultTempC.roundToInt()}°C • $flashStr",
+                    text = statusText,
                     style = MaterialTheme.typography.bodySmall
                 )
             },

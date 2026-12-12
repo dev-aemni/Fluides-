@@ -57,7 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import com.example.simulation.HelpContextProvider
+import com.example.simulation.MaterialType
 import com.example.ui.theme.JetBrainsMonoFamily
 
 private sealed interface MarkdownBlock {
@@ -84,7 +87,7 @@ fun HelpGuideSheet(
             "Controls",
             "Flameability XX/YY",
             "Physics",
-            "54 Materials",
+            "64 Materials",
             "Recipes & Builds"
         )
     }
@@ -159,7 +162,7 @@ fun HelpGuideSheet(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Controls, Flameability XX/YY, physics & recipes",
+                                        text = "How it works, Flameability XX/YY & color-matched materials",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -370,6 +373,7 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
 
         is MarkdownBlock.Bullet -> {
             val startIndent = (block.indentLevel * 14).dp
+            val leadingMaterial = remember(block.text) { extractLeadingMaterial(block.text) }
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -377,15 +381,33 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
                     .fillMaxWidth()
                     .padding(start = startIndent)
             ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 7.dp)
-                        .size(if (block.indentLevel > 0) 5.dp else 6.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (block.indentLevel > 0) secondary.copy(alpha = 0.85f) else primary
-                        )
-                )
+                if (leadingMaterial != null) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 5.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        leadingMaterial.composeAccentColor,
+                                        leadingMaterial.composeBaseColor
+                                    )
+                                )
+                            )
+                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 7.dp)
+                            .size(if (block.indentLevel > 0) 5.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (block.indentLevel > 0) secondary.copy(alpha = 0.85f) else primary
+                            )
+                    )
+                }
                 Text(
                     text = renderInlineMarkdown(
                         source = block.text,
@@ -534,6 +556,32 @@ private fun parseMarkdownDocument(markdown: String): List<MarkdownBlock> {
     return blocks
 }
 
+private val materialLookupByName: Map<String, MaterialType> by lazy {
+    buildMap {
+        MaterialType.entries.forEach { mat ->
+            put(mat.displayName, mat)
+            put(mat.effectiveDisplayName(), mat)
+        }
+        put("Kerosene", MaterialType.KEROSENE)
+        put("Petrol", MaterialType.PETROL)
+        put("Thermite", MaterialType.THERMITE)
+        put("LOX", MaterialType.LOX)
+        put("H₂O₂", MaterialType.PEROXIDE)
+        put("LN₂", MaterialType.LIQUID_NITROGEN)
+        put("Steel", MaterialType.STEEL)
+        put("Basalt", MaterialType.BASALT)
+        put("Sand", MaterialType.SAND)
+        put("Hydrox", MaterialType.HYDROX)
+    }
+}
+
+private fun extractLeadingMaterial(text: String): MaterialType? {
+    if (!text.startsWith("**")) return null
+    val end = text.indexOf("**", 2)
+    if (end <= 2) return null
+    return materialLookupByName[text.substring(2, end)]
+}
+
 private fun renderInlineMarkdown(
     source: String,
     baseColor: Color,
@@ -565,13 +613,16 @@ private fun AnnotatedString.Builder.appendInlineTokens(
                 val end = input.indexOf('`', index + 1)
                 if (end > index) {
                     val codeText = input.substring(index + 1, end)
+                    val matchedMat = materialLookupByName[codeText]
+                    val pillTextColor = matchedMat?.composeReadableNameColor ?: codeTextColor
+                    val pillBgColor = matchedMat?.composeReadableNameColor?.copy(alpha = 0.16f) ?: codeBgColor
                     pushStyle(
                         SpanStyle(
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.5.sp,
-                            color = codeTextColor,
-                            background = codeBgColor
+                            color = pillTextColor,
+                            background = pillBgColor
                         )
                     )
                     append(" $codeText ")
@@ -587,8 +638,9 @@ private fun AnnotatedString.Builder.appendInlineTokens(
                 val end = input.indexOf("**", index + 2)
                 if (end > index + 1) {
                     val inner = input.substring(index + 2, end)
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = boldColor))
-                    appendInlineTokens(inner, boldColor, codeTextColor, codeBgColor)
+                    val matchedColor = materialLookupByName[inner]?.composeReadableNameColor ?: boldColor
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = matchedColor))
+                    appendInlineTokens(inner, matchedColor, codeTextColor, codeBgColor)
                     pop()
                     index = end + 2
                 } else {
@@ -618,3 +670,4 @@ private fun AnnotatedString.Builder.appendInlineTokens(
         }
     }
 }
+

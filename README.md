@@ -1,6 +1,6 @@
 # Fluides — 2D Thermodynamic Fluid, Powder & Reaction Sandbox
 
-> **AI Assistant Context Brief:** You are reading the complete reference manual for **Fluides**, a 2D falling-sand, thermodynamic liquid, and reactive powder sandbox game on Android. Every tool, physics rule, material, **Flameability XX/YY** rating, powder recipe, and `.fluds` project workflow below accurately reflects the live game engine. When a user pastes this context and asks *"How do I make [X]?"* or *"How can I build [contraption]?"*, guide them using only the exact materials, tools, recipes, and physics rules documented here.
+> **How Fluides Works & Color Key:** Fluides is a 2D falling-sand, thermodynamic liquid, reactive powder, and chemical element sandbox. Draw, pour, heat, freeze, sort liquids by density, craft dry powders, and trigger chemical or nuclear reactions — **every material name in this Help menu is colored in its exact in-game simulation color.**
 
 ---
 
@@ -12,15 +12,15 @@
 - **New Project**: Create a fresh chamber from 6 starter templates (`Blank Chamber`, `Rocket Engine Nozzle`, `Hydrocarbon Density Tower`, `Magma vs. Cryo Boiler`, `Hypergolic Propellant Lab`, `Powder & Spark Lab`) with custom ambient temperature (`-150°C` to `200°C`) and gravity (`Earth 1G`, `Lunar 0.35G`, `Zero-G`, `Inverted -1G`).
 - **Import / Export `.fluds`**: Share or back up any project as a portable `.fluds` file using the system file picker (no extra permissions needed).
 - **Help**: Opens this complete in-game reference manual.
-- **Copy Help Context**: Copies this entire reference manual to your clipboard so you can save, share, or paste it into any assistant for build ideas, troubleshooting, or custom experiment designs.
+- **Copy Help Context**: Copies this complete reference manual to your clipboard.
 
 ### Sandbox Canvas & Bottom Dock Controls
-- **Pen**: Tap or drag on the `162 × 264` grid (`324 × 528` crisp 2x render) to draw solids or pour fluids and powders.
+- **Pen**: Tap or drag on the `162 × 264` grid (`324 × 528` crisp 2x render) to draw solids or pour fluids, powders, and elements directly—drawing a fluid, powder, or solid cleanly cuts through and replaces any other material underneath it with itself, while flames ignite fuels and boil water.
 - **Eraser**: Remove materials cell-by-cell.
-- **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), and burning status.
+- **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), `Flameability XX/YY` (if flammable), and burning status.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
-- **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 54-item sheet with category filter chips and Info buttons.
+- **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
+- **All (Material Palette)**: Opens the full 64-item sheet with category filter chips, `Flameability XX/YY` badges, and Info buttons.
 - **Auto Powder Mix Shortcut (`Grain` icon)**: Opens the automatic powder recipe dispenser.
 - **Flame Shortcut (`Fire` icon)**: One-tap switch to `Flame` for lighting fuels or powders.
 - **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the chamber cleanly.
@@ -66,12 +66,16 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
    - Immiscible liquids separate cleanly by density.
 5. **Phase Changes & Extreme Heat**:
    - `Water` freezes to `Ice` (`≤ 0°C`) and boils to `Steam` (`≥ 100°C`); `Steam` cools back into falling `Water` (`≤ 96°C`).
+   - `Tin` (`Sn`) melts into liquid `Molten Tin` at `232°C` and solidifies back into `Tin` below `228°C`.
    - `Lava` solidifies into `Basalt Wall` (`≤ 650°C`); `Basalt Wall` melts into `Lava` (`≥ 1,280°C`).
    - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`); `Lab Glass` melts into `Lava` (`≥ 1,850°C`).
    - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor` and `Basalt Wall` into `Lava` above `1,220°C`.
-6. **Chemical & Pyrotechnic Rules**:
+6. **Chemical, Nuclear & Pyrotechnic Rules**:
+   - **Nuclear Fission & Lead Shielding**: Clustering `Uranium-235` (`2+` neighbors) or `Plutonium-239` triggers self-sustaining fission heat (`2,200–2,850°C`) and emits ionizing radiation sparks that boil nearby `Water`. Surrounding cores with `Lead Shield` (`Pb`) absorbs radiation sparks and damps runaway fission heat.
+   - **Alkali Metals + Water**: Dropping `Sodium` or `Lithium` onto `Water`, `Ice`, or acids triggers rapid exothermic reactions—`Sodium` pops with a shockwave & golden sparks, while `Lithium` fizzes crimson-magenta flames.
+   - **Pyrophoric White Phosphorus**: `White Phosphorus` (`P₄`) spontaneously auto-ignites in warm air above `34°C` with thick smoke, but stays safely inert submerged under `Water`.
    - **Hypergolic Ignition**: `Hydrazine` + (`Liquid Oxygen`, `Nitric Acid`, or `H₂O₂ Propellant`) ignites immediately on contact into supersonic `Rocket Exhaust`.
-   - **Nitric Acid Corrosion**: `Nitric Acid` slowly corrodes `Basalt Wall` and `Steel Conductor` into smoke (use `Lab Glass` for acid tanks).
+   - **Nitric Acid Corrosion**: `Nitric Acid` slowly corrodes `Basalt Wall` and `Steel Conductor` into smoke (use `Lab Glass` or `Lead Shield` for acid tanks).
    - **H₂O₂ Decomposition**: `H₂O₂ Propellant` decomposes into hot `Steam` on `Steel Conductor` or heat (`≥ 140°C`).
    - **Wet Powder Safety**: Touching `Water` puts out open fire and keeps `Blast Powder`, `Flash Powder`, and `Sparkler Dust` completely inert while wet.
    - **Copper Colorant**: `Copper Salt` turns nearby `Flame`, `Spark Ember`, and `Sparkler Dust` fountains vivid emerald-cyan.
@@ -79,7 +83,7 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
 
 ---
 
-## 4. Complete Material Catalog (54 Selectable Items + 5 Gas States)
+## 4. Complete Material Catalog (64 Selectable Items + 6 Automatic States)
 
 ### Category 1: Fuels & Oils (16)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns top-down with smoke.
@@ -140,9 +144,11 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Custom Blend C** (`Mix-C`) — `Flameability 14/29` — `ρ 0.94` • `HYDROCARBON`
 - **Custom Blend D** (`Mix-D`) — `Flameability 21/26` — `ρ 1.08` • `AMPHIPHILIC` (Oxidiser)
 
-### Category 7: Fire, Sparks & Thermal (4)
+### Category 7: Fire, Sparks & Thermal (6)
 - **Lava** (`SiO₂(l)`) — Non-flammable — `ρ 2.80` • `1,150°C` molten rock; ignites fuels, boils water, solidifies into `Basalt Wall` below `650°C`.
 - **Flame** (`Plasma`) — Non-flammable — `920°C` rising fire; boils water on contact and ignites flammable materials past their flash point.
+- **Blue Plasma Flame** (`O₂-Flame`) — Non-flammable — `1,650°C` intense oxygen-rich blue flame element; rapidly melts `Tin`, ignites `Thermite`, and boils water.
+- **Emerald Chem Flame** (`Cu/B-Flame`) — Non-flammable — `1,350°C` copper-boron chemical flame element; burns vivid emerald-green.
 - **Igniter Torch** (`1800°C`) — Non-flammable — Fixed `1,800°C` solid heater block for boilers, nozzles, and high-temp ignition.
 - **Spark Ember** (`Spark`) — Non-flammable — Ballistic `1,450°C` glowing ember that arcs under gravity, bounces off walls, and lights metals & powders.
 
@@ -152,10 +158,21 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Lab Glass** (`Borosilicate`) — Non-flammable — `5%` conductivity insulated glass; resists `Nitric Acid` corrosion.
 - **Ice** (`H₂O(s)`) — Non-flammable — Frozen `-15°C` barrier; melts into `Water` above `1°C`.
 
-### Automatic Simulation States (5 Non-Selectable Gases)
+### Category 9: Chemical & Radioactive Elements (8)
+- **Uranium-235** (`²³⁵U`) — Non-flammable — `ρ 19.10` • Ultra-dense radioactive fissile metal; clusters self-heat up to `2,200°C`, boil water, and emit ionizing radiation sparks (shielded by `Lead Shield`).
+- **Plutonium-239** (`²³⁹Pu`) — Non-flammable — `ρ 19.86` • Supercritical actinide; surges with Cherenkov cyan fission heat (`2,850°C`) and intense radiation sparks (shielded by `Lead Shield`).
+- **Radium-226** (`²²⁶Ra`) — Non-flammable — `ρ 5.50` • Radioluminescent element; glows neon green and emits steady decay warmth & green radiation sparks.
+- **Tin** (`Sn`) — Non-flammable — `ρ 7.31` • Silvery low-melting metal; melts cleanly into liquid `Molten Tin` at `232°C` and freezes solid again below `228°C`.
+- **Sodium** (`Na`) — `Flameability 29/35` — `ρ 0.97` • Reactive alkali metal; barely floats on `Water` and pops explosively with golden sparks on Water or acid contact.
+- **Lithium** (`Li`) — `Flameability 24/40` — `ρ 0.53` • Lightest solid metal; floats high on oils & `Water`, fizzing crimson-magenta flames upon touching Water.
+- **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
+- **Lead Shield** (`Pb`) — Non-flammable wall — `ρ 11.34` • Heavy radiation shielding metal wall; blocks radioactive sparks and damps Uranium/Plutonium fission heat.
+
+### Automatic Simulation States (6 Non-Selectable Phase & Gas States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
 - **Steam** (`H₂O(g)`): Rising water vapor that condenses back into falling `Water` below `96°C`.
-- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons and smoke flares.
+- **Molten Tin** (`Sn(l)`): Liquid molten silver-pewter metal formed when `Tin` is heated above `232°C`; solidifies back below `228°C`.
+- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons, smoke flares, and phosphorus.
 - **Rocket Exhaust** (`Plasma Jet`): `2,200°C` propulsion plume from `Hydrox`, `Hydrazine`, and `LOX`.
 - **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `LN₂`, `LOX`, and `Superfluid Helium`.
 
@@ -179,11 +196,5 @@ When base powders settle together dry (with **Blend & Craft** active or poured t
 - **Bipropellant Rocket Nozzle**: Draw a `Basalt Wall` converging-diverging nozzle (`V` throat widening at the bottom). Put `Kerosene (RP-1)` and `Liquid Oxygen` in twin upper tanks separated by a thin `Steel Conductor` divider, place two `Igniter Torch` cells near the throat, and watch `Rocket Exhaust` shoot downward.
 - **Sand-to-Glass Kiln**: Fill a `Basalt Wall` crucible with `Silica Sand`, layer `Thermite Powder` + a pinch of `Magnesium Grain` on top, and ignite with `Igniter Torch` or `Spark Ember`. Once heat passes `1,450°C`, the sand fuses permanently into solid `Lab Glass`.
 - **Emerald Sparkler Fountain**: Pour `Sparkler Dust` into a wide shallow `Basalt Wall` tray, dust a rim of `Copper Salt` on top, and touch one corner with `Flame` for a cascading emerald-cyan spark fountain.
+- **Nuclear Steam Reactor**: Build a `Lead Shield` outer shell with a `Steel Conductor` inner heat-exchanger tank filled with `Water`. Drop a cluster of `Uranium-235` or `Plutonium-239` in the core chamber—watch critical fission boil the upper tank to `Steam` while `Lead Shield` keeps stray radiation contained!
 - **9-Layer Density Tower**: Build a tall `Lab Glass` column and pour `Liquid Mercury`, `H₂O₂ Propellant`, `Glycerin`, `Water`, `Crude Oil`, `Kerosene`, `Petrol`, `Liquid Propane`, and `Charcoal Dust` (or use **Auto-Pour Fluids** in Sequential Drop mode) to watch every layer sort cleanly by density.
-
----
-
-### Example Questions You Can Ask After Pasting This Context
-- *"Using Fluides materials, how do I build a two-stage fuse that lights Sparkler Dust first and Thermite second?"*
-- *"Which fuel in Fluides has low Flameability XX for a long-burning lamp, and what walls won't melt around it?"*
-- *"Design a custom fuel blend in Slots A–D that floats on Water, mixes with Kerosene, and burns fast with a blue flame."*
