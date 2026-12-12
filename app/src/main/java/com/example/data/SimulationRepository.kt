@@ -118,6 +118,10 @@ class SimulationRepository(private val dao: SimulationPageDao) {
         )
     }
 
+    suspend fun importPage(page: SimulationPageEntity): Long {
+        return dao.insertPage(page.copy(id = 0))
+    }
+
     suspend fun deletePage(id: Long) {
         dao.deletePageById(id)
     }

@@ -193,4 +193,98 @@ object GridCodec {
         engine.renderPixels()
         return engine
     }
+
+    fun exportFluds(page: SimulationPageEntity): String {
+        val obj = org.json.JSONObject()
+        obj.put("format", "fluds-v1")
+        obj.put("name", page.name)
+        obj.put("notes", page.notes)
+        obj.put("ambientTempC", page.ambientTempC.toDouble())
+        obj.put("gravityScale", page.gravityScale.toDouble())
+        obj.put("gridWidth", page.gridWidth)
+        obj.put("gridHeight", page.gridHeight)
+        obj.put("particleCount", page.particleCount)
+        obj.put("compressedGridBase64", page.compressedGridBase64)
+        obj.put("exportedAt", System.currentTimeMillis())
+        return obj.toString(2)
+    }
+
+    fun importFluds(rawText: String): SimulationPageEntity? {
+        if (rawText.isBlank()) return null
+        return try {
+            val obj = org.json.JSONObject(rawText.trim())
+            val format = obj.optString("format", "")
+            if (!format.startsWith("fluds-")) return null
+            val compressed = obj.optString("compressedGridBase64", "")
+            val decoded = decode(compressed, FluidEngine.GRID_WIDTH * FluidEngine.GRID_HEIGHT) ?: return null
+            val occupied = decoded.types.count { it.toInt() != 0 }
+            val now = System.currentTimeMillis()
+            val normalizedBase64 = if (
+                obj.optInt("gridWidth", 0) == FluidEngine.GRID_WIDTH &&
+                obj.optInt("gridHeight", 0) == FluidEngine.GRID_HEIGHT
+            ) {
+                compressed
+            } else {
+                val eng = FluidEngine()
+                eng.loadSnapshot(decoded.types, decoded.temps, decoded.life)
+                encode(eng)
+            }
+            SimulationPageEntity(
+                name = obj.optString("name", "Imported Project").trim().ifBlank { "Imported Project" },
+                notes = obj.optString("notes", "").trim(),
+                ambientTempC = obj.optDouble("ambientTempC", 22.0).toFloat().coerceIn(-200f, 300f),
+                gravityScale = obj.optDouble("gravityScale", 1.0).toFloat().coerceIn(-2.0f, 2.0f),
+                gridWidth = FluidEngine.GRID_WIDTH,
+                gridHeight = FluidEngine.GRID_HEIGHT,
+                compressedGridBase64 = normalizedBase64,
+                particleCount = occupied,
+                createdAt = now,
+                updatedAt = now
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun renderThumbnailPixels(
+        compressedBase64: String,
+        thumbWidth: Int = 54,
+        thumbHeight: Int = 88
+    ): IntArray? {
+        val gridW = FluidEngine.GRID_WIDTH
+        val gridH = FluidEngine.GRID_HEIGHT
+        val decoded = decode(compressedBase64, gridW * gridH) ?: return null
+        val out = IntArray(thumbWidth * thumbHeight)
+        val bgArgb = 0xFF06080D.toInt()
+        for (ty in 0 until thumbHeight) {
+            val sy0 = (ty * gridH) / thumbHeight
+            val sy1 = (((ty + 1) * gridH) / thumbHeight).coerceAtLeast(sy0 + 1).coerceAtMost(gridH)
+            for (tx in 0 until thumbWidth) {
+                val sx0 = (tx * gridW) / thumbWidth
+                val sx1 = (((tx + 1) * gridW) / thumbWidth).coerceAtLeast(sx0 + 1).coerceAtMost(gridW)
+                var chosenId: Byte = 0
+                for (sy in sy0 until sy1) {
+                    val row = sy * gridW
+                    for (sx in sx0 until sx1) {
+                        val id = decoded.types[row + sx]
+                        if (id.toInt() != 0) {
+                            chosenId = id
+                            if (id != MaterialType.BASALT.id && id != MaterialType.STEEL.id && id != MaterialType.GLASS.id) {
+                                break
+                            }
+                        }
+                    }
+                    if (chosenId.toInt() != 0 && chosenId != MaterialType.BASALT.id) break
+                }
+                out[ty * thumbWidth + tx] = if (chosenId.toInt() == 0) {
+                    bgArgb
+                } else {
+                    val mat = MaterialType.fromId(chosenId)
+                    if (((tx + ty) and 1) == 0) mat.effectiveBaseColor() else mat.effectiveAccentColor()
+                }
+            }
+        }
+        return out
+    }
 }
+

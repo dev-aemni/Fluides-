@@ -1611,6 +1611,40 @@ enum class MaterialType(
     fun effectiveIsOxidizer(): Boolean = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.isOxidizer ?: isOxidizer else isOxidizer
     fun effectiveMiscibility(): MiscibilityGroup = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.miscibility ?: miscibility else miscibility
 
+    fun isFlammable(): Boolean = effectiveBurnRatePerTick() > 0f && effectiveFlashPointC() != null
+
+    /**
+     * XX (01..99): How fast the fuel/powder burns once lit.
+     */
+    fun effectiveFlameabilityBurnXX(): Int? {
+        if (!isFlammable()) return null
+        val rate = effectiveBurnRatePerTick().coerceAtLeast(0.01f)
+        return kotlin.math.round(kotlin.math.sqrt(rate / 8.0f) * 98f + 1f).toInt().coerceIn(1, 99)
+    }
+
+    /**
+     * YY (01..99): How much flame/heat is needed to start burning.
+     */
+    fun effectiveFlameabilityHeatYY(): Int? {
+        if (!isFlammable()) return null
+        val flash = effectiveFlashPointC() ?: return null
+        return kotlin.math.round((flash + 260f) / 1060f * 95f + 1f).toInt().coerceIn(1, 99)
+    }
+
+    /**
+     * Four-digit Flameability unit XX/YY (e.g. "16/28") for all flammable materials, or null if non-flammable.
+     */
+    fun effectiveFlameabilityCode(): String? {
+        val rate = effectiveBurnRatePerTick()
+        val flash = effectiveFlashPointC()
+        if (rate <= 0f || flash == null) return null
+        val xx = kotlin.math.round(kotlin.math.sqrt(rate / 8.0f) * 98f + 1f).toInt().coerceIn(1, 99)
+        val yy = kotlin.math.round((flash + 260f) / 1060f * 95f + 1f).toInt().coerceIn(1, 99)
+        return "${xx.toString().padStart(2, '0')}/${yy.toString().padStart(2, '0')}"
+    }
+
+    fun effectiveFlameabilityLabel(): String? = effectiveFlameabilityCode()?.let { "Flameability $it" }
+
     val composeBaseColor: Color get() = Color(effectiveBaseColor())
     val composeAccentColor: Color get() = Color(effectiveAccentColor())
 

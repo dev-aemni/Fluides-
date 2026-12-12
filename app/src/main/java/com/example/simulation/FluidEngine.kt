@@ -110,16 +110,26 @@ class FluidEngine(
         radius: Int,
         material: MaterialType,
         erase: Boolean = false
+    ): Int = paintDisc(centerX, centerY, radius.toFloat(), material, erase)
+
+    fun paintDisc(
+        centerX: Int,
+        centerY: Int,
+        radiusCells: Float,
+        material: MaterialType,
+        erase: Boolean = false
     ): Int {
         var addedCount = 0
-        val rSq = radius * radius
-        for (dy in -radius..radius) {
+        val clampedR = radiusCells.coerceAtLeast(0f)
+        val maxR = kotlin.math.ceil(clampedR.toDouble()).toInt()
+        val rSq = clampedR * clampedR
+        for (dy in -maxR..maxR) {
             val y = centerY + dy
             if (y !in 0 until height) continue
-            for (dx in -radius..radius) {
+            for (dx in -maxR..maxR) {
                 val x = centerX + dx
                 if (x !in 0 until width) continue
-                if (dx * dx + dy * dy <= rSq) {
+                if ((dx * dx + dy * dy).toFloat() <= rSq) {
                     val idx = y * width + x
                     if (erase) {
                         clearCell(idx)
@@ -244,6 +254,16 @@ class FluidEngine(
         radius: Int,
         material: MaterialType,
         erase: Boolean = false
+    ): Int = paintLine(x0, y0, x1, y1, radius.toFloat(), material, erase)
+
+    fun paintLine(
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        radiusCells: Float,
+        material: MaterialType,
+        erase: Boolean = false
     ): Int {
         var totalAdded = 0
         val steps = max(abs(x1 - x0), abs(y1 - y0)).coerceAtLeast(1)
@@ -253,7 +273,7 @@ class FluidEngine(
             val t = i.toFloat() / steps
             val x = (x0 + (x1 - x0) * t).roundToInt()
             val y = (y0 + (y1 - y0) * t).roundToInt()
-            totalAdded += paintDisc(x, y, radius, material, erase)
+            totalAdded += paintDisc(x, y, radiusCells, material, erase)
             if (!erase && (material.phase == PhaseState.LIQUID || material.phase == PhaseState.POWDER) && x in 0 until width && y in 0 until height) {
                 val idx = y * width + x
                 vx[idx] = (vx[idx] + strokeVx * 0.16f).coerceIn(-0.6f, 0.6f)

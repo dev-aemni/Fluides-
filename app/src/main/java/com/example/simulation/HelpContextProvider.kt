@@ -1,0 +1,195 @@
+package com.example.simulation
+
+object HelpContextProvider {
+
+    const val FULL_HELP_CONTEXT: String = """# Fluides — 2D Thermodynamic Fluid, Powder & Reaction Sandbox
+
+> **AI Assistant Context Brief:** You are reading the complete reference manual for **Fluides**, a 2D falling-sand, thermodynamic liquid, and reactive powder sandbox game on Android. Every tool, physics rule, material, **Flameability XX/YY** rating, powder recipe, and `.fluds` project workflow below accurately reflects the live game engine. When a user pastes this context and asks *"How do I make [X]?"* or *"How can I build [contraption]?"*, guide them using only the exact materials, tools, recipes, and physics rules documented here.
+
+---
+
+## 1. Quick Overview & Controls
+
+### Main Menu (Welcome Home)
+- **Start**: Launches straight into your active or most recent simulation project.
+- **Saved Projects**: Browse all saved sandbox chambers (shows particle count, ambient temperature, gravity, and last edited time). Tap any card to open it.
+- **New Project**: Create a fresh chamber from 6 starter templates (`Blank Chamber`, `Rocket Engine Nozzle`, `Hydrocarbon Density Tower`, `Magma vs. Cryo Boiler`, `Hypergolic Propellant Lab`, `Powder & Spark Lab`) with custom ambient temperature (`-150°C` to `200°C`) and gravity (`Earth 1G`, `Lunar 0.35G`, `Zero-G`, `Inverted -1G`).
+- **Import / Export `.fluds`**: Share or back up any project as a portable `.fluds` file using the system file picker (no extra permissions needed).
+- **Help**: Opens this complete in-game reference manual.
+- **Copy Help Context**: Copies this entire reference manual to your clipboard so you can save, share, or paste it into any assistant for build ideas, troubleshooting, or custom experiment designs.
+
+### Sandbox Canvas & Bottom Dock Controls
+- **Pen**: Tap or drag on the `162 × 264` grid (`324 × 528` crisp 2x render) to draw solids or pour fluids and powders.
+- **Eraser**: Remove materials cell-by-cell.
+- **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), and burning status.
+- **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
+- **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
+- **All (Material Palette)**: Opens the full 54-item sheet with category filter chips and Info buttons.
+- **Auto Powder Mix Shortcut (`Grain` icon)**: Opens the automatic powder recipe dispenser.
+- **Flame Shortcut (`Fire` icon)**: One-tap switch to `Flame` for lighting fuels or powders.
+- **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the chamber cleanly.
+
+### Top Bar & 3-Dot Lab Menu
+- **Play / Pause & Speed**: Tap the speed chip (`1x` / `2x`) or long-press for `0.5x`, `1x`, `2x`, `3x`, `4x`. When paused, **Step 1 Frame** advances a single physics tick.
+- **Auto-Pour Fluids (mL)**: Dispense exact mL/L volumes of multiple liquids in **Pre-Blended** or **Sequential Drop** mode.
+- **Auto Powder Mix (Recipes)**: Select a powder recipe, choose **Blend & Craft** or **Raw Ratio Grains**, pick `80–600` grains, and let the dispenser interleave exact ratios.
+- **Custom Fuel Designer**: Customize Slots `A–D` (`Custom Blend A–D`) with your own name, formula, color, density, viscosity, flash point, burn speed, flame color, miscibility, smoke, and oxidiser flag.
+- **IR Thermal Vision**: Switches rendering to a live temperature heatmap (`-269°C` deep violet/blue up to `2,750°C+` white-hot).
+- **Phone Tilt Gravity**: Uses your phone's accelerometer to tilt gravity dynamically.
+- **Pages Manager / Save / Rename & Edit / Home**: Switch chambers, save snapshots, edit ambient temperature/gravity, or return to the Main Menu.
+
+---
+
+## 2. Understanding `Flameability XX/YY`
+
+Every flammable fuel and reactive powder displays a four-digit **`Flameability XX/YY`** badge (`01`–`99` for both halves):
+
+- **`XX` (Burn Speed, `01`–`99`)**: How fast the fuel consumes itself once lit.
+  - `08–14`: Very slow heavy oils and dense carbons (*Bunker Heavy Oil `08/33`*, *Coal Dust `10/44`*, *Diesel `12/30`*) — great for long-lasting burners.
+  - `16–25`: Moderate to brisk fuels (*Kerosene `16/28`*, *Methanol `18/25`*, *Petrol `21/20`*, *Sparkler Dust `24/40`*).
+  - `33–52`: Rapid high-energy propellants & metal dusts (*Hydrazine `33/28`*, *Magnesium Grain `35/59`*, *Aluminum Dust `42/71`*, *Hydrox `52/02`*).
+  - `93–99`: Ultra-fast reactive bursts (*Blast Powder `93/40`*, *Flash Powder `99/39`*).
+- **`YY` (Ignition Heat Needed, `01`–`99`)**: How much flame or heat is needed to start burning.
+  - `02–20`: Ignites almost instantly from a tiny spark or brief flame (*Hydrox `52/02`*, *Liquid Methane `27/07`*, *Liquid Propane `25/15`*, *Petrol `21/20`*).
+  - `25–44`: Needs normal open flame contact (*Methanol `18/25`*, *Kerosene `16/28`*, *Blast Powder `93/40`*, *Charcoal Dust `13/43`*).
+  - `59–92`: Requires intense sustained flame, sparks, or `Igniter Torch` (*Magnesium Grain `35/59`*, *Aluminum Dust `42/71`*, *Thermite Powder `27/92`*).
+
+---
+
+## 3. Core Physics & Reaction Rules
+
+1. **Cohesive Drops & Axis-Separated Collisions**: Falling liquids and powders accumulate sub-pixel velocity and slide smoothly past angled corners without snagging or breaking apart in mid-air.
+2. **Calm Hydrostatic Pools**: Settled liquids scan bidirectionally across basins to level completely flat without jittering.
+3. **Density Sorting & Two-Way Buoyancy**:
+   - Denser liquids sink underneath lighter liquids (e.g., *Liquid Mercury `13.53`* → *Nitric Acid `1.51`* → *Water `1.00`* → *Crude Oil `0.89`* → *Kerosene `0.81`* → *Petrol `0.74`* → *Liquid Propane `0.49`* → *Hydrox `0.35`* → *Superfluid Helium `0.125`*).
+   - Lightweight powders (*Wood Sawdust `0.45`*, *Charcoal Dust `0.55`*, *Wood Ash `0.60`*) float upward through denser liquids like *Water*.
+4. **Miscibility Groups (Mixing vs. Layering)**:
+   - `HYDROCARBON` oils swirl and eddy-mix together cleanly.
+   - `AQUEOUS` liquids blend together slowly.
+   - `AMPHIPHILIC` fuels (*Methanol*, *Ethanol*, and certain Custom Blends) mix with **both** hydrocarbons and water.
+   - Immiscible liquids separate cleanly by density.
+5. **Phase Changes & Extreme Heat**:
+   - `Water` freezes to `Ice` (`≤ 0°C`) and boils to `Steam` (`≥ 100°C`); `Steam` cools back into falling `Water` (`≤ 96°C`).
+   - `Lava` solidifies into `Basalt Wall` (`≤ 650°C`); `Basalt Wall` melts into `Lava` (`≥ 1,280°C`).
+   - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`); `Lab Glass` melts into `Lava` (`≥ 1,850°C`).
+   - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor` and `Basalt Wall` into `Lava` above `1,220°C`.
+6. **Chemical & Pyrotechnic Rules**:
+   - **Hypergolic Ignition**: `Hydrazine` + (`Liquid Oxygen`, `Nitric Acid`, or `H₂O₂ Propellant`) ignites immediately on contact into supersonic `Rocket Exhaust`.
+   - **Nitric Acid Corrosion**: `Nitric Acid` slowly corrodes `Basalt Wall` and `Steel Conductor` into smoke (use `Lab Glass` for acid tanks).
+   - **H₂O₂ Decomposition**: `H₂O₂ Propellant` decomposes into hot `Steam` on `Steel Conductor` or heat (`≥ 140°C`).
+   - **Wet Powder Safety**: Touching `Water` puts out open fire and keeps `Blast Powder`, `Flash Powder`, and `Sparkler Dust` completely inert while wet.
+   - **Copper Colorant**: `Copper Salt` turns nearby `Flame`, `Spark Ember`, and `Sparkler Dust` fountains vivid emerald-cyan.
+   - **Top-Down Oil Burning**: Hydrocarbon pools burn at air-exposed surfaces unless mixed with an oxidiser.
+
+---
+
+## 4. Complete Material Catalog (54 Selectable Items + 5 Gas States)
+
+### Category 1: Fuels & Oils (16)
+- **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns top-down with smoke.
+- **Methanol** (`CH₃OH`) — `Flameability 18/25` — `ρ 0.79` • `AMPHIPHILIC` • Alcohol fuel; mixes with both water and oils, burns with a clean pale-blue flame.
+- **Crude Oil** (`CₙH₂ₙ₊₂`) — `Flameability 11/28` — `ρ 0.89` • `HYDROCARBON` • Heavy petroleum; slow top-down burn with thick soot.
+- **Petrol (Gasoline)** (`C₈H₁₈`) — `Flameability 21/20` — `ρ 0.74` • `HYDROCARBON` • Volatile light hydrocarbon; lights easily and swirls with oils.
+- **Diesel** (`C₁₄H₃₀`) — `Flameability 12/30` — `ρ 0.85` • `HYDROCARBON` • Dense fuel oil; requires slight preheating to ignite, then burns slowly.
+- **Hydrazine** (`N₂H₄`) — `Flameability 33/28` — `ρ 1.02` • `AQUEOUS` • Hypergolic spacecraft fuel; ignites spontaneously with `LOX`, `Nitric Acid`, or `H₂O₂`.
+- **Liquid Methane** (`LCH₄`) — `Flameability 27/07` — `ρ 0.42` • `CRYOGEN` • Cryogenic (`-162°C`) Methalox rocket fuel; floats above all oils with a clean blue flame.
+- **Ethanol** (`C₂H₅OH`) — `Flameability 17/25` — `ρ 0.79` • `AMPHIPHILIC` • Alcohol rocket propellant; mixes with water & oils, burns blue-amber.
+- **Napalm Gel** (`Gel-HC`) — `Flameability 09/27` — `ρ 0.92` • `HYDROCARBON` • Viscous incendiary gel (`viscosity 7`); clings to surfaces and sustains slow hot fire (`1,280°C`).
+- **Liquid Propane** (`C₃H₈`) — `Flameability 25/15` — `ρ 0.49` • `HYDROCARBON` • Pressurized cold alkane (`-42°C`); ultra-buoyant and burns in a vivid blue-gold jet.
+- **Bunker Heavy Oil** (`Heavy C₂₀+`) — `Flameability 08/33` — `ρ 0.97` • `HYDROCARBON` • Thickest residual oil (`viscosity 8`); almost as dense as water and burns longest.
+- **Jet-A1 Fuel** (`C₁₂H₂₃`) — `Flameability 16/28` — `ρ 0.80` • `HYDROCARBON` • Fluid aviation kerosene; mixes with all oils.
+- **Biodiesel** (`FAME`) — `Flameability 11/36` — `ρ 0.88` • `HYDROCARBON` • High-flash-point ester oil; burns steadily and slowly.
+- **Synthetic Motor Oil** (`SAE 5W-30`) — `Flameability 09/44` — `ρ 0.86` • `HYDROCARBON` • Viscous lubricating oil; needs high heat to ignite, then burns long.
+- **Pine Turpentine** (`C₁₀H₁₆`) — `Flameability 19/27` — `ρ 0.86` • `HYDROCARBON` • Volatile terpene oil; ignites readily with luminous flames.
+- **Avgas 100LL** (`C₈H₁₈+`) — `Flameability 21/20` — `ρ 0.72` • `HYDROCARBON` • Ultra-light high-octane fuel; floats above kerosene and burns blue-gold.
+
+### Category 2: Base & Metal Powders (9)
+- **Silica Sand** (`SiO₂(p)`) — Non-flammable — `ρ 2.65` • Granular quartz; forms natural cones, sinks in water, fuses into `Lab Glass` at `1,450°C+`.
+- **Wood Sawdust** (`Cellulose`) — `Flameability 21/40` — `ρ 0.45` • Combustible wood dust; floats on water and leaves `Wood Ash` + smoke.
+- **Coal Dust** (`C(s)`) — `Flameability 10/44` — `ρ 1.35` • Dense carbon dust; sinks in water and sustains `1,380°C` ember combustion when dry.
+- **Wood Ash** (`K₂CO₃`) — Non-flammable — `ρ 0.60` • Light ash residue; floats on water.
+- **Aluminum Dust** (`Al(p)`) — `Flameability 42/71` — `ρ 2.70` • Glinting metallic powder; sparks at high heat and crafts into `Thermite` or `Sparkler Dust`.
+- **Magnesium Grain** (`Mg(p)`) — `Flameability 35/59` — `ρ 1.74` • Bright-burning metal; emits a blinding white `2,650°C` glow and melts steel/basalt.
+- **Sulfur Powder** (`S₈(p)`) — `Flameability 19/37` — `ρ 2.07` • Dry yellow crafting powder; burns with a blue-violet flame.
+- **Charcoal Dust** (`C(bio)`) — `Flameability 13/43` — `ρ 0.55` • Lightweight carbon crafting dust; floats on water and glows as embers.
+- **Copper Salt** (`CuCl₂`) — Non-flammable — `ρ 2.90` • Teal mineral colorant; tints nearby flames and `Sparkler Dust` fountains emerald-cyan.
+
+### Category 3: Oxidisers (7)
+- **Hydrox (LH₂/LOX)** (`2H₂ + O₂`) — `Flameability 52/02` — `ρ 0.35` • `CRYOGEN` • Self-oxidising cryogenic propellant (`-190°C`); detonates into white-cyan `Rocket Exhaust`.
+- **Liquid Oxygen** (`LOX (O₂)`) — Non-flammable (Oxidiser) — `ρ 1.14` • `CRYOGEN` • Cryogenic oxidiser (`-183°C`); sinks under oils & water and supercharges combustion.
+- **H₂O₂ Propellant** (`90% H₂O₂`) — Non-flammable (Oxidiser) — `ρ 1.45` • `AQUEOUS` • Monopropellant; decomposes into hot `Steam` on `Steel` or heat (`140°C+`).
+- **Nitromethane** (`CH₃NO₂`) — `Flameability 23/27` — `ρ 1.14` • `HYDROCARBON` • Self-oxidising fuel; burns intensely (`1,850°C`) even inside sealed chambers.
+- **Nitric Acid** (`HNO₃`) — Non-flammable (Oxidiser) — `ρ 1.51` • `AQUEOUS` • Hypergolic oxidiser; ignites `Hydrazine` on contact and slowly corrodes `Basalt`/`Steel`.
+- **Oxidiser Salt** (`OX-Salt`) — Non-flammable (Oxidiser) — `ρ 2.11` • Crystalline oxidiser powder; boosts adjacent powder burn rate and crafts reactive blends.
+- **Iron Oxide Dust** (`Fe₂O₃`) — Non-flammable (Oxidiser) — `ρ 5.24` • Heavy rust-red oxide powder; pairs with `Aluminum Dust` to craft `Thermite Powder`.
+
+### Category 4: Coolants & Heavy Fluids (5)
+- **Water** (`H₂O`) — Non-flammable — `ρ 1.00` • `AQUEOUS` • High heat capacity coolant; freezes at `0°C`, boils at `100°C`, extinguishes fire, wets powders inert.
+- **Liquid Nitrogen** (`LN₂`) — Non-flammable — `ρ 0.81` • `CRYOGEN` • Extreme `-196°C` cryogen; flash-freezes water and cools lava.
+- **Liquid Mercury** (`Hg`) — Non-flammable — `ρ 13.53` • `METAL` • Ultra-dense shimmering liquid metal; sinks beneath `Lava` and conducts heat rapidly (`88%`).
+- **Glycerin** (`C₃H₈O₃`) — `Flameability 12/39` — `ρ 1.26` • `AQUEOUS` • Dense syrupy polyol (`viscosity 5`); sinks below water and burns only at very high heat (`160°C+` flash).
+- **Superfluid Helium** (`He-II`) — Non-flammable — `ρ 0.125` • `CRYOGEN` • Zero-viscosity `-269°C` quantum cryogen (`98%` conductivity); quenches magma almost instantly.
+
+### Category 5: Reactive & Craft Powders (5)
+- **Blast Powder** (`Ox+C+S`) — `Flameability 93/40` — `ρ 1.70` • Fast-burning powder; emits a localized radial shockwave & sparks when dry (inert when wet).
+- **Sparkler Dust** (`Ox+Al+Mg`) — `Flameability 24/40` — `ρ 2.05` • Fountain powder; sprays colorful ballistic sparks instead of blasting (inert when wet).
+- **Thermite Powder** (`Al+Fe₂O₃`) — `Flameability 27/92` — `ρ 3.80` • Extreme `2,750°C` exothermic blend; requires `Magnesium` or `Igniter Torch` to start, melts `Steel`/`Basalt` and fuses `Sand`.
+- **Flash Powder** (`Ox+Mg`) — `Flameability 99/39` — `ρ 1.95` • Fast magnesium-oxidiser blend; creates a bright white-gold flash & pulse (inert when wet).
+- **Smoke Flare Dust** (`Ox+S+C+Si`) — `Flameability 16/39` — `ρ 1.65` • Moderated slow-burn pyrotechnic mix producing dense billowing smoke plumes.
+
+### Category 6: Custom Fuels (4)
+Default specs before customization (live `Flameability XX/YY` updates automatically when edited in **Custom Fuel Designer**):
+- **Custom Blend A** (`Mix-A`) — `Flameability 17/27` — `ρ 0.78` • `HYDROCARBON`
+- **Custom Blend B** (`Mix-B`) — `Flameability 15/28` — `ρ 0.85` • `AMPHIPHILIC`
+- **Custom Blend C** (`Mix-C`) — `Flameability 14/29` — `ρ 0.94` • `HYDROCARBON`
+- **Custom Blend D** (`Mix-D`) — `Flameability 21/26` — `ρ 1.08` • `AMPHIPHILIC` (Oxidiser)
+
+### Category 7: Fire, Sparks & Thermal (4)
+- **Lava** (`SiO₂(l)`) — Non-flammable — `ρ 2.80` • `1,150°C` molten rock; ignites fuels, boils water, solidifies into `Basalt Wall` below `650°C`.
+- **Flame** (`Plasma`) — Non-flammable — `920°C` rising fire; boils water on contact and ignites flammable materials past their flash point.
+- **Igniter Torch** (`1800°C`) — Non-flammable — Fixed `1,800°C` solid heater block for boilers, nozzles, and high-temp ignition.
+- **Spark Ember** (`Spark`) — Non-flammable — Ballistic `1,450°C` glowing ember that arcs under gravity, bounces off walls, and lights metals & powders.
+
+### Category 8: Walls & Solids (4)
+- **Basalt Wall** (`SiO₂(s)`) — Non-flammable — Stone tank/nozzle wall; melts into `Lava` above `1,280°C`.
+- **Steel Conductor** (`Fe-C`) — Non-flammable — `92%` conductivity alloy wall; transfers heat rapidly across walls and decomposes `H₂O₂`.
+- **Lab Glass** (`Borosilicate`) — Non-flammable — `5%` conductivity insulated glass; resists `Nitric Acid` corrosion.
+- **Ice** (`H₂O(s)`) — Non-flammable — Frozen `-15°C` barrier; melts into `Water` above `1°C`.
+
+### Automatic Simulation States (5 Non-Selectable Gases)
+- **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
+- **Steam** (`H₂O(g)`): Rising water vapor that condenses back into falling `Water` below `96°C`.
+- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons and smoke flares.
+- **Rocket Exhaust** (`Plasma Jet`): `2,200°C` propulsion plume from `Hydrox`, `Hydrazine`, and `LOX`.
+- **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `LN₂`, `LOX`, and `Superfluid Helium`.
+
+---
+
+## 5. Powder Crafting Combos (Auto Powder Mix & Natural Blending)
+
+When base powders settle together dry (with **Blend & Craft** active or poured together naturally), they combine into reactive blends:
+
+1. **Blast Powder** (`Flameability 93/40`): **75%** `Oxidiser Salt` + **15%** `Charcoal Dust` + **10%** `Sulfur Powder`
+2. **Sparkler Dust** (`Flameability 24/40`): **50%** `Oxidiser Salt` + **25%** `Aluminum Dust` + **15%** `Magnesium Grain` + **10%** `Copper Salt`
+3. **Thermite Powder** (`Flameability 27/92`): **75%** `Iron Oxide Dust` + **25%** `Aluminum Dust`
+4. **Flash Powder** (`Flameability 99/39`): **60%** `Oxidiser Salt` + **40%** `Magnesium Grain`
+5. **Smoke Flare Dust** (`Flameability 16/39`): **45%** `Oxidiser Salt` + **25%** `Sulfur Powder` + **20%** `Charcoal Dust` + **10%** `Silica Sand`
+
+---
+
+## 6. Example Build Blueprints (How to Make Things)
+
+- **Steam Boiler Engine**: Build a `Basalt Wall` bottom chamber containing `Igniter Torch` + `Lava`. Place a horizontal `Steel Conductor` floor above it (acting as a heat exchanger), then fill the upper tank with `Water`. Watch water boil to `Steam`, rise, cool at the top, and rain back down in a closed cycle!
+- **Bipropellant Rocket Nozzle**: Draw a `Basalt Wall` converging-diverging nozzle (`V` throat widening at the bottom). Put `Kerosene (RP-1)` and `Liquid Oxygen` in twin upper tanks separated by a thin `Steel Conductor` divider, place two `Igniter Torch` cells near the throat, and watch `Rocket Exhaust` shoot downward.
+- **Sand-to-Glass Kiln**: Fill a `Basalt Wall` crucible with `Silica Sand`, layer `Thermite Powder` + a pinch of `Magnesium Grain` on top, and ignite with `Igniter Torch` or `Spark Ember`. Once heat passes `1,450°C`, the sand fuses permanently into solid `Lab Glass`.
+- **Emerald Sparkler Fountain**: Pour `Sparkler Dust` into a wide shallow `Basalt Wall` tray, dust a rim of `Copper Salt` on top, and touch one corner with `Flame` for a cascading emerald-cyan spark fountain.
+- **9-Layer Density Tower**: Build a tall `Lab Glass` column and pour `Liquid Mercury`, `H₂O₂ Propellant`, `Glycerin`, `Water`, `Crude Oil`, `Kerosene`, `Petrol`, `Liquid Propane`, and `Charcoal Dust` (or use **Auto-Pour Fluids** in Sequential Drop mode) to watch every layer sort cleanly by density.
+
+---
+
+### Example Questions You Can Ask After Pasting This Context
+- *"Using Fluides materials, how do I build a two-stage fuse that lights Sparkler Dust first and Thermite second?"*
+- *"Which fuel in Fluides has low Flameability XX for a long-burning lamp, and what walls won't melt around it?"*
+- *"Design a custom fuel blend in Slots A–D that floats on Water, mixes with Kerosene, and burns fast with a blue flame."*
+"""
+}

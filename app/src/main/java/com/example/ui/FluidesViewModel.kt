@@ -1,12 +1,14 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FluidesDatabase
@@ -14,6 +16,7 @@ import com.example.data.GridCodec
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.data.SimulationRepository
+import com.example.simulation.BrushSizeScale
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
 import com.example.simulation.FluidEngine
@@ -50,7 +53,9 @@ data class FluidesUiState(
     val activePage: SimulationPageEntity? = null,
     val selectedMaterial: MaterialType = MaterialType.KEROSENE,
     val toolMode: ToolMode = ToolMode.PEN,
-    val brushRadius: Int = 3,
+    val brushLevel: Int = BrushSizeScale.DEFAULT_LEVEL,
+    val brushRadiusCells: Float = BrushSizeScale.radiusCellsForLevel(BrushSizeScale.DEFAULT_LEVEL),
+    val brushRadius: Int = BrushSizeScale.radiusCellsForLevel(BrushSizeScale.DEFAULT_LEVEL).roundToInt(),
     val isRunning: Boolean = true,
     val speedMultiplier: Float = 1.0f, // 0.5x, 1x, 2x, 3x, 4x
     val thermalVision: Boolean = false,
@@ -78,6 +83,8 @@ data class FluidesUiState(
     val showAutoPourSheet: Boolean = false,
     val showAutoPowderMixSheet: Boolean = false,
     val showCustomFuelSheet: Boolean = false,
+    val showHomeMenu: Boolean = true,
+    val showHelpSheet: Boolean = false,
     val selectedQuickCategory: MaterialCategory? = null,
     val isAutoPouring: Boolean = false,
     val autoPourStatusText: String? = null,
@@ -190,7 +197,7 @@ class FluidesViewModel(
         viewModelScope.launch {
             while (isActive) {
                 val state = _uiState.value
-                if (state.isRunning) {
+                if (state.isRunning && !state.showHomeMenu) {
                     val frameStartNs = System.nanoTime()
                     val speed = state.speedMultiplier
                     val steps = if (speed < 1.0f) 1 else speed.toInt().coerceIn(1, 4)
@@ -305,7 +312,7 @@ class FluidesViewModel(
                         y0 = fromY,
                         x1 = toX,
                         y1 = toY,
-                        radius = state.brushRadius,
+                        radiusCells = BrushSizeScale.radiusCellsForLevel(state.brushLevel),
                         material = state.selectedMaterial,
                         erase = isErase
                     )
@@ -373,8 +380,25 @@ class FluidesViewModel(
         }
     }
 
+    fun setBrushLevel(level: Int) {
+        val clamped = BrushSizeScale.clampLevel(level)
+        val radiusCells = BrushSizeScale.radiusCellsForLevel(clamped)
+        _uiState.update {
+            it.copy(
+                brushLevel = clamped,
+                brushRadiusCells = radiusCells,
+                brushRadius = radiusCells.roundToInt()
+            )
+        }
+    }
+
     fun setBrushRadius(radius: Int) {
-        _uiState.update { it.copy(brushRadius = radius.coerceIn(1, 7)) }
+        val targetLevel = when {
+            radius <= 1 -> 1
+            radius <= 3 -> 12
+            else -> 30
+        }
+        setBrushLevel(targetLevel)
     }
 
     fun togglePlayPause() {
@@ -549,6 +573,108 @@ class FluidesViewModel(
 
     fun setCustomFuelSheetVisible(visible: Boolean) {
         _uiState.update { it.copy(showCustomFuelSheet = visible) }
+    }
+
+    fun setHelpSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showHelpSheet = visible) }
+    }
+
+    fun startFromHome() {
+        _uiState.update { it.copy(showHomeMenu = false) }
+    }
+
+    fun openProjectFromHome(page: SimulationPageEntity) {
+        if (page.id == _uiState.value.activePage?.id) {
+            _uiState.update { it.copy(showHomeMenu = false) }
+        } else {
+            selectPage(page)
+            _uiState.update { it.copy(showHomeMenu = false) }
+        }
+    }
+
+    fun returnToHomeMenu() {
+        if (_uiState.value.hasUnsavedChanges) {
+            saveActivePage(showToast = false)
+        }
+        _uiState.update {
+            it.copy(
+                showHomeMenu = true,
+                showPagesSheet = false,
+                showMaterialSheet = false,
+                showAutoPourSheet = false,
+                showAutoPowderMixSheet = false,
+                showCustomFuelSheet = false
+            )
+        }
+    }
+
+    fun notifyHelpContextCopied() {
+        _uiState.update {
+            it.copy(statusBanner = "Help context copied to clipboard")
+        }
+    }
+
+    fun exportProjectFluds(page: SimulationPageEntity, uri: Uri, contentResolver: ContentResolver) {
+        viewModelScope.launch {
+            val exportTarget = if (page.id == _uiState.value.activePage?.id) {
+                withContext(Dispatchers.IO) {
+                    repository.savePageSnapshot(page, engine)
+                    repository.getPage(page.id) ?: page
+                }
+            } else {
+                page
+            }
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    val payload = GridCodec.exportFluds(exportTarget)
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    hasUnsavedChanges = if (page.id == it.activePage?.id && success) false else it.hasUnsavedChanges,
+                    statusBanner = if (success) "Exported \"${exportTarget.name}.fluds\"" else "Could not export .fluds file"
+                )
+            }
+        }
+    }
+
+    fun importProjectFluds(uri: Uri, contentResolver: ContentResolver, openImmediately: Boolean = true) {
+        viewModelScope.launch {
+            val importedEntity = withContext(Dispatchers.IO) {
+                try {
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: return@withContext null
+                    GridCodec.importFluds(text)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (importedEntity == null) {
+                _uiState.update { it.copy(statusBanner = "Invalid or corrupted .fluds project file") }
+                return@launch
+            }
+            val newId = withContext(Dispatchers.IO) { repository.importPage(importedEntity) }
+            val savedPage = withContext(Dispatchers.IO) { repository.getPage(newId) }
+            if (savedPage != null && openImmediately) {
+                loadPageIntoEngine(savedPage)
+                _uiState.update {
+                    it.copy(
+                        showHomeMenu = false,
+                        statusBanner = "Imported \"${savedPage.name}\""
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(statusBanner = "Imported \"${importedEntity.name}\"")
+                }
+            }
+        }
     }
 
     fun saveCustomFuel(spec: CustomFuelSpec) {
@@ -828,6 +954,7 @@ class FluidesViewModel(
                 it.copy(
                     showCreatePageDialog = false,
                     showPagesSheet = false,
+                    showHomeMenu = false,
                     statusBanner = "Created \"${created?.name ?: name}\""
                 )
             }

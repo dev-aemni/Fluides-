@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
@@ -33,7 +35,10 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MoreVert
@@ -59,6 +64,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -83,6 +89,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.simulation.BrushSizeScale
 import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
 import com.example.ui.components.AutoPourMixSheet
@@ -101,7 +108,12 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun FluidesScreen(viewModel: FluidesViewModel) {
+fun FluidesScreen(
+    viewModel: FluidesViewModel,
+    onOpenHelp: () -> Unit = {},
+    onCopyHelpContext: () -> Unit = {},
+    onExportActiveFluds: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -109,6 +121,24 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
 
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+
+    val hasAnyModalOpen = state.showClearWarning ||
+        state.showPagesSheet ||
+        state.showMaterialSheet ||
+        state.showCreatePageDialog ||
+        state.pageBeingEdited != null ||
+        state.pagePendingDelete != null ||
+        state.inspectMaterial != null ||
+        state.showAutoPourSheet ||
+        state.showAutoPowderMixSheet ||
+        state.showCustomFuelSheet ||
+        state.showHelpSheet ||
+        showSpeedMenu ||
+        showOverflowMenu
+
+    BackHandler(enabled = !hasAnyModalOpen) {
+        viewModel.returnToHomeMenu()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -143,6 +173,17 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = { viewModel.returnToHomeMenu() },
+                        modifier = Modifier.testTag("sandbox_home_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = "Main Menu"
+                        )
+                    }
+                },
                 title = {
                     Column(
                         modifier = Modifier
@@ -331,6 +372,38 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                                     showOverflowMenu = false
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text("Export .fluds") },
+                                leadingIcon = { Icon(Icons.Rounded.FileDownload, contentDescription = null) },
+                                onClick = {
+                                    onExportActiveFluds()
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Help & AI Guide") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
+                                onClick = {
+                                    onOpenHelp()
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Copy Help Context") },
+                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    onCopyHelpContext()
+                                    showOverflowMenu = false
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Main Menu") },
+                                leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                                onClick = {
+                                    viewModel.returnToHomeMenu()
+                                    showOverflowMenu = false
+                                }
+                            )
                         }
                     }
                 }
@@ -362,6 +435,7 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                             frameTick = state.frameTick,
                             toolMode = state.toolMode,
                             brushRadius = state.brushRadius,
+                            brushRadiusCells = state.brushRadiusCells,
                             selectedMaterial = state.selectedMaterial,
                             thermalVision = state.thermalVision,
                             probeSample = state.probeSample,
@@ -399,7 +473,7 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                                 onSelectTool = viewModel::setToolMode,
                                 onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
                                 onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
-                                onSelectRadius = viewModel::setBrushRadius,
+                                onSelectBrushLevel = viewModel::setBrushLevel,
                                 onInspectSelected = { viewModel.inspectMaterialInfo(state.selectedMaterial) },
                                 onRequestClear = viewModel::requestClearPage
                             )
@@ -424,6 +498,7 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                             frameTick = state.frameTick,
                             toolMode = state.toolMode,
                             brushRadius = state.brushRadius,
+                            brushRadiusCells = state.brushRadiusCells,
                             selectedMaterial = state.selectedMaterial,
                             thermalVision = state.thermalVision,
                             probeSample = state.probeSample,
@@ -461,7 +536,7 @@ fun FluidesScreen(viewModel: FluidesViewModel) {
                                 onSelectTool = viewModel::setToolMode,
                                 onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
                                 onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
-                                onSelectRadius = viewModel::setBrushRadius,
+                                onSelectBrushLevel = viewModel::setBrushLevel,
                                 onInspectSelected = { viewModel.inspectMaterialInfo(state.selectedMaterial) },
                                 onRequestClear = viewModel::requestClearPage
                             )
@@ -759,13 +834,13 @@ private fun NativeToolPanel(
     onSelectTool: (ToolMode) -> Unit,
     onQuickFlame: () -> Unit,
     onOpenPowderMix: () -> Unit,
-    onSelectRadius: (Int) -> Unit,
+    onSelectBrushLevel: (Int) -> Unit,
     onInspectSelected: () -> Unit,
     onRequestClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -842,21 +917,34 @@ private fun NativeToolPanel(
             }
         }
 
+        val brushVolumeLabel = remember(state.brushLevel) {
+            BrushSizeScale.formatBrushVolume(BrushSizeScale.volumeMlForLevel(state.brushLevel))
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(1 to "S", 3 to "M", 5 to "L").forEach { (rad, label) ->
-                    FilterChip(
-                        selected = state.brushRadius == rad,
-                        onClick = { onSelectRadius(rad) },
-                        label = { Text(label) },
-                        modifier = Modifier.testTag("brush_size_${label.lowercase()}")
+                Text(
+                    text = "Brush Size",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.testTag("brush_level_badge")
+                ) {
+                    Text(
+                        text = "${state.brushLevel}/${BrushSizeScale.MAX_LEVEL} • $brushVolumeLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -897,6 +985,35 @@ private fun NativeToolPanel(
                     )
                 }
             }
+        }
+
+        // Discrete 50-level stepped Brush Size slider (250 mL to 50L)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "250 mL",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = state.brushLevel.toFloat(),
+                onValueChange = { raw ->
+                    onSelectBrushLevel(raw.roundToInt())
+                },
+                valueRange = BrushSizeScale.MIN_LEVEL.toFloat()..BrushSizeScale.MAX_LEVEL.toFloat(),
+                steps = BrushSizeScale.MAX_LEVEL - BrushSizeScale.MIN_LEVEL - 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("brush_size_slider")
+            )
+            Text(
+                text = "50L",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

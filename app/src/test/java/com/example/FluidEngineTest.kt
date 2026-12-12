@@ -460,28 +460,33 @@ class FluidEngineTest {
         assertTrue(engine.spawnDropCell(8, 3, MaterialType.JET_FUEL, initVx = 0.1f, initVy = 0.8f))
         assertTrue(engine.types[3 * 16 + 8] == MaterialType.JET_FUEL.id)
 
-        val custom = CustomFuelSpec(
-            slotId = 43,
-            name = "AeroHyper",
-            formula = "AH-99",
-            baseColor = 0xFF00BCD4.toInt(),
-            accentColor = 0xFF80DEEA.toInt(),
-            density = 1.45f,
-            viscosity = 2,
-            flashPointC = 10f,
-            autoIgnitionC = 190f,
-            boilingPointC = 130f,
-            combustionTempC = 1900f,
-            burnRatePerTick = 0.25f,
-            flameColorStyle = 3,
-            miscibility = MiscibilityGroup.AMPHIPHILIC,
-            producesSmoke = false,
-            isOxidizer = true
-        )
-        CustomFuelRegistry.updateSpec(null, custom)
-        assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveDisplayName() == "AeroHyper")
-        assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveDensity() == 1.45f)
-        assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveFlameColorStyle() == 3.toByte())
+        val previousSpec = CustomFuelRegistry.getSpec(43)!!
+        try {
+            val custom = CustomFuelSpec(
+                slotId = 43,
+                name = "AeroHyper",
+                formula = "AH-99",
+                baseColor = 0xFF00BCD4.toInt(),
+                accentColor = 0xFF80DEEA.toInt(),
+                density = 1.45f,
+                viscosity = 2,
+                flashPointC = 10f,
+                autoIgnitionC = 190f,
+                boilingPointC = 130f,
+                combustionTempC = 1900f,
+                burnRatePerTick = 0.25f,
+                flameColorStyle = 3,
+                miscibility = MiscibilityGroup.AMPHIPHILIC,
+                producesSmoke = false,
+                isOxidizer = true
+            )
+            CustomFuelRegistry.updateSpec(null, custom)
+            assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveDisplayName() == "AeroHyper")
+            assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveDensity() == 1.45f)
+            assertTrue(MaterialType.CUSTOM_FUEL_1.effectiveFlameColorStyle() == 3.toByte())
+        } finally {
+            CustomFuelRegistry.updateSpec(null, previousSpec)
+        }
     }
 
     @Test
@@ -701,5 +706,97 @@ class FluidEngineTest {
         val avgWaterY = waterY.toFloat() / waterCount
         assertTrue("Buoyant Charcoal Dust ($avgCharcoalY) should float above Water ($avgWaterY)", avgCharcoalY < avgWaterY)
     }
+
+    @Test
+    fun everyFlammableMaterialHasFourDigitFlameabilityCodeAndPhysicalOrdering() {
+        val codeRegex = Regex("^\\d{2}/\\d{2}$")
+        var flammableCount = 0
+        for (mat in MaterialType.paletteMaterials) {
+            val code = mat.effectiveFlameabilityCode()
+            val xx = mat.effectiveFlameabilityBurnXX()
+            val yy = mat.effectiveFlameabilityHeatYY()
+            if (mat.isFlammable()) {
+                flammableCount++
+                assertTrue("${mat.name} must have XX/YY code, got $code", code != null && codeRegex.matches(code))
+                assertTrue("${mat.name} XX must be in 1..99, got $xx", xx != null && xx in 1..99)
+                assertTrue("${mat.name} YY must be in 1..99, got $yy", yy != null && yy in 1..99)
+                val formatted = "${xx.toString().padStart(2, '0')}/${yy.toString().padStart(2, '0')}"
+                assertTrue("${mat.name} code ($code) must match XX/YY ($formatted)", code == formatted)
+            } else {
+                assertTrue("Non-flammable ${mat.name} must return null Flameability code", code == null && xx == null && yy == null)
+            }
+        }
+        assertTrue("Expected at least 30 flammable materials, got $flammableCount", flammableCount >= 30)
+
+        assertTrue(
+            "Blast Powder XX must exceed Kerosene XX",
+            MaterialType.BLAST_POWDER.effectiveFlameabilityBurnXX()!! > MaterialType.KEROSENE.effectiveFlameabilityBurnXX()!!
+        )
+        assertTrue(
+            "Thermite YY must exceed Petrol YY",
+            MaterialType.THERMITE.effectiveFlameabilityHeatYY()!! > MaterialType.PETROL.effectiveFlameabilityHeatYY()!!
+        )
+    }
+
+    @Test
+    fun helpContextMatchesAllFlameabilityRatingsAndReadmeFile() {
+        val help = com.example.simulation.HelpContextProvider.FULL_HELP_CONTEXT
+        assertTrue("Help context must contain Flameability explanation", help.contains("Flameability XX/YY"))
+        assertTrue("Help context must document .fluds import/export", help.contains(".fluds"))
+
+        for (mat in MaterialType.paletteMaterials) {
+            val name = mat.effectiveDisplayName()
+            val formula = mat.effectiveFormula()
+            assertTrue(
+                "Help context must include $name",
+                help.contains("**$name**")
+            )
+            val code = mat.effectiveFlameabilityCode()
+            if (code != null) {
+                val expectedEntry = "**$name** (`$formula`) — `Flameability $code`"
+                assertTrue(
+                    "Help context must list exact Flameability $code for $name",
+                    help.contains(expectedEntry)
+                )
+            }
+        }
+
+        val readmeFile = listOf(java.io.File("README.md"), java.io.File("../README.md")).firstOrNull { it.exists() }
+        assertTrue("README.md must exist at repository root", readmeFile != null)
+        val readmeText = readmeFile!!.readText()
+        if (readmeText != help) {
+            val minLen = kotlin.math.min(readmeText.length, help.length)
+            var diffIdx = (0 until minLen).firstOrNull { readmeText[it] != help[it] } ?: minLen
+            val rClip = readmeText.substring((diffIdx - 20).coerceAtLeast(0), (diffIdx + 30).coerceAtMost(readmeText.length))
+            val hClip = help.substring((diffIdx - 20).coerceAtLeast(0), (diffIdx + 30).coerceAtMost(help.length))
+            org.junit.Assert.fail("README(${readmeText.length}) != help(${help.length}) at $diffIdx: README='$rClip' vs HELP='$hClip'")
+        }
+    }
+
+    @Test
+    fun brushSizeScaleHas50StrictlyIncreasingLevelsFrom250MlTo50Liters() {
+        val scale = com.example.simulation.BrushSizeScale
+        assertTrue(scale.volumeMlForLevel(1) == 250)
+        assertTrue(scale.volumeMlForLevel(50) == 50_000)
+        assertTrue(scale.labelForLevel(1) == "1/50 • 250 mL")
+        assertTrue(scale.labelForLevel(50) == "50/50 • 50.0L")
+        assertTrue(scale.labelForLevel(30).startsWith("30/50"))
+
+        var prev = 0
+        for (lvl in 1..50) {
+            val vol = scale.volumeMlForLevel(lvl)
+            assertTrue("Level $lvl ($vol mL) must strictly exceed previous ($prev mL)", vol > prev)
+            prev = vol
+        }
+
+        val smallEngine = FluidEngine(width = 32, height = 32)
+        val addedMin = smallEngine.paintDisc(16, 16, scale.radiusCellsForLevel(1), MaterialType.WATER)
+        assertTrue("Level 1 (250 mL) should paint 1 px, got $addedMin", addedMin == 1)
+
+        val largeEngine = FluidEngine(width = 32, height = 32)
+        val addedMax = largeEngine.paintDisc(16, 16, scale.radiusCellsForLevel(50), MaterialType.WATER)
+        assertTrue("Level 50 (50.0L) should paint ~225 px, got $addedMax", addedMax in 215..235)
+    }
 }
+
 

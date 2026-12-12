@@ -31,9 +31,43 @@ private val FluidesDarkColorScheme = darkColorScheme(
     onBackground = TextPrimary,
     surface = ObsidianSurface,
     onSurface = TextPrimary,
+    surfaceContainerLowest = ObsidianBg,
+    surfaceContainerLow = ObsidianSurface,
+    surfaceContainer = ObsidianSurfaceHigh,
+    surfaceContainerHigh = ObsidianSurfaceHighest,
     surfaceVariant = ObsidianSurfaceHigh,
     onSurfaceVariant = TextSecondary,
     outline = ObsidianBorder,
+    outlineVariant = Color(0xFF1D2433),
+    error = MoltenRed,
+    onError = Color.White,
+    errorContainer = MoltenContainer,
+    onErrorContainer = OnMoltenContainer
+)
+
+private val FluidesWelcomeDarkColorScheme = darkColorScheme(
+    primary = WelcomeOrangePrimary,
+    onPrimary = Color(0xFF140700),
+    primaryContainer = WelcomeOrangeContainer,
+    onPrimaryContainer = OnWelcomeOrangeContainer,
+    secondary = WelcomeAmberAccent,
+    onSecondary = Color(0xFF1E1100),
+    secondaryContainer = WelcomeAmberFill,
+    onSecondaryContainer = WelcomeAmberText,
+    tertiary = WelcomeOrangeLight,
+    onTertiary = Color(0xFF1E0B00),
+    background = ObsidianBg,
+    onBackground = TextPrimary,
+    surface = ObsidianSurface,
+    onSurface = TextPrimary,
+    surfaceContainerLowest = ObsidianBg,
+    surfaceContainerLow = ObsidianSurface,
+    surfaceContainer = ObsidianSurfaceHigh,
+    surfaceContainerHigh = ObsidianSurfaceHighest,
+    surfaceVariant = ObsidianSurfaceHigh,
+    onSurfaceVariant = TextSecondary,
+    outline = ObsidianBorder,
+    outlineVariant = Color(0xFF1D212D),
     error = MoltenRed,
     onError = Color.White,
     errorContainer = MoltenContainer,
@@ -86,6 +120,18 @@ fun FluidesTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
+        typography = FluidesTypography,
+        shapes = FluidesShapes,
+        content = content
+    )
+}
+
+@Composable
+fun FluidesWelcomeTheme(
+    content: @Composable () -> Unit
+) {
+    MaterialTheme(
+        colorScheme = FluidesWelcomeDarkColorScheme,
         typography = FluidesTypography,
         shapes = FluidesShapes,
         content = content

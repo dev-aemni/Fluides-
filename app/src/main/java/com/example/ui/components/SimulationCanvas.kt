@@ -76,6 +76,7 @@ fun SimulationCanvas(
     onStroke: (fromX: Int, fromY: Int, toX: Int, toY: Int, isNewStroke: Boolean) -> Unit,
     onDismissProbe: () -> Unit,
     modifier: Modifier = Modifier,
+    brushRadiusCells: Float = brushRadius.toFloat(),
     autoPourStatusText: String? = null,
     onStopAutoPour: () -> Unit = {}
 ) {
@@ -159,7 +160,7 @@ fun SimulationCanvas(
                 } else {
                     drawCircle(
                         color = ringColor.copy(alpha = 0.85f),
-                        radius = (brushRadius + 0.5f) * cellW,
+                        radius = (brushRadiusCells + 0.5f) * cellW,
                         center = center,
                         style = Stroke(width = 1.8.dp.toPx())
                     )

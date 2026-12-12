@@ -2,11 +2,25 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBg = Color(0xFF0A0F18)
-val ObsidianSurface = Color(0xFF111927)
-val ObsidianSurfaceHigh = Color(0xFF1A2538)
-val ObsidianSurfaceHighest = Color(0xFF23314A)
-val ObsidianBorder = Color(0xFF2A3B57)
+val ObsidianBg = Color(0xFF0A0B0F)
+val ObsidianSurface = Color(0xFF12141B)
+val ObsidianSurfaceHigh = Color(0xFF181B24)
+val ObsidianSurfaceHighest = Color(0xFF202430)
+val ObsidianBorder = Color(0xFF282E3D)
+
+val NeumorphLightRim = Color(0x20FFFFFF)
+val NeumorphDarkRim = Color(0x99000000)
+val NeumorphShadow = Color(0xAA000000)
+
+val WelcomeOrangePrimary = Color(0xFFF97316)
+val WelcomeOrangeLight = Color(0xFFFB923C)
+val WelcomeOrangeContainer = Color(0xFF3B1907)
+val OnWelcomeOrangeContainer = Color(0xFFFED7AA)
+val WelcomeAmberFill = Color(0xFF2C1B09)
+val WelcomeAmberAccent = Color(0xFFFBBF24)
+val WelcomeAmberText = Color(0xFFFEF3C7)
+val WelcomeCopperFill = Color(0xFF2D1609)
+val WelcomeCopperText = Color(0xFFFFEDD5)
 
 val CyanElectric = Color(0xFF22D3EE)
 val CyanContainer = Color(0xFF0E4A5C)
@@ -21,7 +35,7 @@ val MoltenRed = Color(0xFFEF4444)
 val MoltenContainer = Color(0xFF5F1420)
 val OnMoltenContainer = Color(0xFFFFE4E6)
 
-val TextPrimary = Color(0xFFF1F5F9)
+val TextPrimary = Color(0xFFF8FAFC)
 val TextSecondary = Color(0xFF94A3B8)
 val TextMuted = Color(0xFF64748B)
 
