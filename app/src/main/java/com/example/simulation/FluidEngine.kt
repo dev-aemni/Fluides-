@@ -191,8 +191,8 @@ class FluidEngine(
                                 }
                             }
                             else -> {
-                                // Draw cleanly through existing materials and replace them with this material
-                                if (existing != material) {
+                                // Replace empty/gas/liquid/powder underneath, but never cut through existing SOLID cells
+                                if (existing != material && existing.phase != PhaseState.SOLID) {
                                     addedCount++
                                     types[idx] = material.id
                                     temps[idx] = material.defaultTempC

@@ -807,18 +807,29 @@ class FluidEngineTest {
     }
 
     @Test
-    fun drawingLiquidPowderAndSolidReplacesExistingItemsCleanly() {
+    fun drawingLiquidPowderAndSolidReplacesNonSolidsWithoutCuttingSolids() {
         val engine = FluidEngine(width = 24, height = 24)
         engine.paintDisc(12, 12, radius = 3, material = MaterialType.SAND)
         engine.paintDisc(12, 16, radius = 2, material = MaterialType.KEROSENE)
         engine.paintDisc(12, 8, radius = 2, material = MaterialType.BASALT)
 
-        // Pouring Water cuts through and replaces Sand, Kerosene, and Basalt
+        // Pouring Water cuts through and replaces Sand and Kerosene, but does NOT overwrite solid Basalt
         val replacedWithWater = engine.paintLine(12, 7, 12, 17, radius = 1, material = MaterialType.WATER)
-        assertTrue("Drawing Water across existing materials should replace cells, got $replacedWithWater", replacedWithWater >= 15)
+        assertTrue("Drawing Water across Sand/Kerosene should replace non-solid cells, got $replacedWithWater", replacedWithWater >= 10)
         assertTrue(engine.types[12 * 24 + 12] == MaterialType.WATER.id)
         assertTrue(engine.types[16 * 24 + 12] == MaterialType.WATER.id)
-        assertTrue(engine.types[8 * 24 + 12] == MaterialType.WATER.id)
+        assertTrue("Solid Basalt must stay intact when drawing Water", engine.types[8 * 24 + 12] == MaterialType.BASALT.id)
+
+        // Even Lava and Glass cannot cut through or replace an existing solid wall
+        engine.paintDisc(12, 8, radius = 1, material = MaterialType.LAVA)
+        assertTrue("Solid Basalt must stay intact when drawing Lava", engine.types[8 * 24 + 12] == MaterialType.BASALT.id)
+        engine.paintDisc(12, 8, radius = 1, material = MaterialType.GLASS)
+        assertTrue("Solid Basalt must stay intact when drawing another solid", engine.types[8 * 24 + 12] == MaterialType.BASALT.id)
+
+        // Only Flame goes inside solids to heat them
+        val beforeTemp = engine.temps[8 * 24 + 12]
+        engine.paintDisc(12, 8, radius = 0, material = MaterialType.FIRE)
+        assertTrue("Basalt remains Basalt until melted, while Flame heats it inside", engine.types[8 * 24 + 12] == MaterialType.BASALT.id && engine.temps[8 * 24 + 12] > beforeTemp)
 
         // Drawing Tin and Uranium replaces existing Water cleanly
         val replacedWithTin = engine.paintDisc(12, 12, radius = 1, material = MaterialType.TIN)

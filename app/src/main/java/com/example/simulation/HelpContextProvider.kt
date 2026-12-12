@@ -19,7 +19,7 @@ object HelpContextProvider {
 - **Copy Help Context**: Copies this complete reference manual to your clipboard.
 
 ### Sandbox Canvas & Bottom Dock Controls
-- **Pen**: Tap or drag on the `162 × 264` grid (`324 × 528` crisp 2x render) to draw solids or pour fluids, powders, and elements directly—drawing a fluid, powder, or solid cleanly cuts through and replaces any other material underneath it with itself, while flames ignite fuels and boil water.
+- **Pen**: Tap or drag on the `162 × 264` grid (`324 × 528` crisp 2x render) to draw walls or pour fluids, powders, and elements directly—liquids, powders, and walls replace gases, liquids, and powders underneath without cutting through existing solid walls, while flames go inside any material to heat, melt, ignite, or boil it.
 - **Eraser**: Remove materials cell-by-cell.
 - **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), `Flameability XX/YY` (if flammable), and burning status.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
