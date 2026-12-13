@@ -2086,9 +2086,61 @@ enum class MaterialType(
         baseColor = 0xFF1E1B4B.toInt(),
         accentColor = 0xFF6366F1.toInt(),
         description = "Reinforced dark volcanic mineral wall. Resists moderate explosions and holds molten Lava safely up to 1,650°C."
+    ),
+    TAP(
+        id = 78,
+        displayName = "Fluid/Powder Tap",
+        formula = "Tap",
+        category = MaterialCategory.SOLIDS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 8.0f,
+        viscosity = 10,
+        specificHeat = 1.20f,
+        thermalConductivity = 0.08f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 22f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFFEAB308.toInt(),
+        accentColor = 0xFFFACC15.toInt(),
+        description = "Continuous emitter valve placed by the Tap tool. Releases its assigned fluid or powder endlessly until erased."
+    ),
+    OIL_VAPOR(
+        id = 79,
+        displayName = "Fuel / Oil Vapor",
+        formula = "HC(g)",
+        category = MaterialCategory.GASES,
+        phase = PhaseState.GAS,
+        miscibility = MiscibilityGroup.NONE,
+        density = 0.0007f,
+        viscosity = 1,
+        specificHeat = 1.60f,
+        thermalConductivity = 0.14f,
+        defaultTempC = 220f,
+        flashPointC = 45f,
+        autoIgnitionC = 240f,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 1050f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF64748B.toInt(),
+        accentColor = 0xFF94A3B8.toInt(),
+        description = "Heated hydrocarbon/fuel vapor that rises as buoyant gas, swirls cleanly, and condenses back into its original liquid when cooled."
     );
 
-    val isCustomSlot: Boolean get() = id in 43..46
+    val isCustomSlot: Boolean get() = CustomFuelRegistry.isCustomId(id)
 
     fun effectiveDisplayName(): String = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.name ?: displayName else displayName
     fun effectiveFormula(): String = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.formula ?: formula else formula
@@ -2105,12 +2157,12 @@ enum class MaterialType(
     fun effectiveDensity(): Float = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.density ?: density else density
     fun effectiveViscosity(): Int = if (isCustomSlot) CustomFuelRegistry.getSpec(id)?.viscosity ?: viscosity else viscosity
     fun effectiveFlashPointC(): Float? = when {
-        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.flashPointC ?: flashPointC
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.let { s -> if (s.isFlammable && s.burnRatePerTick > 0f) s.flashPointC else null } ?: flashPointC
         this == EXPLODER -> BlockConfigRegistry.exploderFlashPointC()
         else -> flashPointC
     }
     fun effectiveAutoIgnitionC(): Float? = when {
-        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.autoIgnitionC ?: autoIgnitionC
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.let { s -> if (s.isFlammable && s.burnRatePerTick > 0f) s.autoIgnitionC else null } ?: autoIgnitionC
         this == EXPLODER -> BlockConfigRegistry.exploderTriggerTempC()
         else -> autoIgnitionC
     }
@@ -2121,7 +2173,7 @@ enum class MaterialType(
         else -> combustionTempC
     }
     fun effectiveBurnRatePerTick(): Float = when {
-        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.burnRatePerTick ?: burnRatePerTick
+        isCustomSlot -> CustomFuelRegistry.getSpec(id)?.let { s -> if (s.isFlammable) s.burnRatePerTick else 0f } ?: burnRatePerTick
         this == EXPLODER -> BlockConfigRegistry.exploderBurnRate()
         else -> burnRatePerTick
     }
@@ -2135,32 +2187,20 @@ enum class MaterialType(
     /**
      * XX (01..99): How fast the fuel/powder burns once lit.
      */
-    fun effectiveFlameabilityBurnXX(): Int? {
-        if (!isFlammable()) return null
-        val rate = effectiveBurnRatePerTick().coerceAtLeast(0.01f)
-        return kotlin.math.round(kotlin.math.sqrt(rate / 8.0f) * 98f + 1f).toInt().coerceIn(1, 99)
-    }
+    fun effectiveFlameabilityBurnXX(): Int? =
+        FlameabilityMath.burnXX(effectiveBurnRatePerTick(), effectiveFlashPointC() != null)
 
     /**
      * YY (01..99): How much flame/heat is needed to start burning.
      */
-    fun effectiveFlameabilityHeatYY(): Int? {
-        if (!isFlammable()) return null
-        val flash = effectiveFlashPointC() ?: return null
-        return kotlin.math.round((flash + 260f) / 1060f * 95f + 1f).toInt().coerceIn(1, 99)
-    }
+    fun effectiveFlameabilityHeatYY(): Int? =
+        FlameabilityMath.heatYY(effectiveFlashPointC(), effectiveBurnRatePerTick(), effectiveFlashPointC() != null)
 
     /**
      * Four-digit Flameability unit XX/YY (e.g. "16/28") for all flammable materials, or null if non-flammable.
      */
-    fun effectiveFlameabilityCode(): String? {
-        val rate = effectiveBurnRatePerTick()
-        val flash = effectiveFlashPointC()
-        if (rate <= 0f || flash == null) return null
-        val xx = kotlin.math.round(kotlin.math.sqrt(rate / 8.0f) * 98f + 1f).toInt().coerceIn(1, 99)
-        val yy = kotlin.math.round((flash + 260f) / 1060f * 95f + 1f).toInt().coerceIn(1, 99)
-        return "${xx.toString().padStart(2, '0')}/${yy.toString().padStart(2, '0')}"
-    }
+    fun effectiveFlameabilityCode(): String? =
+        FlameabilityMath.formatCode(effectiveBurnRatePerTick(), effectiveFlashPointC(), effectiveFlashPointC() != null)
 
     fun effectiveFlameabilityLabel(): String? = effectiveFlameabilityCode()?.let { "Flameability $it" }
 
@@ -2168,21 +2208,7 @@ enum class MaterialType(
     val composeAccentColor: Color get() = Color(effectiveAccentColor())
 
     val composeReadableNameColor: Color
-        get() {
-            val base = composeBaseColor
-            val accent = composeAccentColor
-            val mix = androidx.compose.ui.graphics.lerp(base, accent, 0.65f)
-            val lum = 0.2126f * mix.red + 0.7152f * mix.green + 0.0722f * mix.blue
-            return when {
-                lum < 0.02f -> Color(0xFF94A3B8)
-                lum < 0.32f -> androidx.compose.ui.graphics.lerp(
-                    mix,
-                    Color.White,
-                    ((0.32f - lum) / (1f - lum)).coerceIn(0f, 0.72f)
-                )
-                else -> mix
-            }
-        }
+        get() = MaterialCatalog.readableNameColor(id)
 
     fun isMiscibleWith(other: MaterialType): Boolean {
         if (this == other) return false
@@ -2191,7 +2217,6 @@ enum class MaterialType(
         val m2 = other.effectiveMiscibility()
         if (m1 == MiscibilityGroup.NONE || m2 == MiscibilityGroup.NONE) return false
         if (m1 == m2) return true
-        // Methanol, Ethanol & amphiphilic custom fuels mix with both hydrocarbons and aqueous fluids
         if (m1 == MiscibilityGroup.AMPHIPHILIC &&
             (m2 == MiscibilityGroup.HYDROCARBON || m2 == MiscibilityGroup.AQUEOUS)
         ) return true
@@ -2212,7 +2237,7 @@ enum class MaterialType(
         }
 
         val paletteMaterials: List<MaterialType> = entries.filter {
-            it != EMPTY && it != STEAM && it != SMOKE && it != ROCKET_PLUME && it != CRYO_MIST && it != MOLTEN_TIN
+            it != EMPTY && it != STEAM && it != SMOKE && it != ROCKET_PLUME && it != CRYO_MIST && it != MOLTEN_TIN && it != TAP && it != OIL_VAPOR
         }
 
         val pourableFluids: List<MaterialType> = entries.filter {
@@ -2224,3 +2249,167 @@ enum class MaterialType(
         }
     }
 }
+
+/**
+ * ID-aware catalog supporting both built-in MaterialType enums (0..79) and unlimited dynamic CustomFuelSpec IDs (80..126).
+ */
+object MaterialCatalog {
+    fun customSpec(id: Byte): CustomFuelSpec? =
+        if (CustomFuelRegistry.isCustomId(id)) CustomFuelRegistry.getSpec(id) else null
+
+    fun enumOrNull(id: Byte): MaterialType? {
+        val m = MaterialType.fromId(id)
+        return if (m == MaterialType.EMPTY && id.toInt() != 0) null else m
+    }
+
+    fun displayName(id: Byte): String =
+        customSpec(id)?.name ?: MaterialType.fromId(id).effectiveDisplayName()
+
+    fun formula(id: Byte): String =
+        customSpec(id)?.formula ?: MaterialType.fromId(id).effectiveFormula()
+
+    fun description(id: Byte): String {
+        val spec = customSpec(id)
+        if (spec != null) {
+            val baseNote = spec.baseMaterialName?.let { " Built from $it." } ?: ""
+            val mixNote = when (spec.miscibility) {
+                MiscibilityGroup.HYDROCARBON -> "Mixes with oils"
+                MiscibilityGroup.AQUEOUS -> "Mixes with water"
+                MiscibilityGroup.AMPHIPHILIC -> "Mixes with both water and oils"
+                MiscibilityGroup.CRYOGEN -> "Cryogenic mixer"
+                else -> "Immiscible liquid"
+            }
+            return "User-crafted custom fluid.$baseNote $mixNote; ρ ${spec.density} g/cm³, viscosity ${spec.viscosity}/10."
+        }
+        return MaterialType.fromId(id).description
+    }
+
+    fun category(id: Byte): MaterialCategory =
+        if (customSpec(id) != null || CustomFuelRegistry.isCustomId(id)) MaterialCategory.CUSTOM_FUELS else MaterialType.fromId(id).category
+
+    fun phase(id: Byte): PhaseState =
+        if (customSpec(id) != null || CustomFuelRegistry.isCustomId(id)) PhaseState.LIQUID else MaterialType.fromId(id).phase
+
+    fun baseColor(id: Byte): Int =
+        customSpec(id)?.baseColor ?: MaterialType.fromId(id).effectiveBaseColor()
+
+    fun accentColor(id: Byte): Int =
+        customSpec(id)?.accentColor ?: MaterialType.fromId(id).effectiveAccentColor()
+
+    fun composeBaseColor(id: Byte): Color = Color(baseColor(id))
+    fun composeAccentColor(id: Byte): Color = Color(accentColor(id))
+
+    fun readableNameColor(id: Byte): Color {
+        val base = composeBaseColor(id)
+        val accent = composeAccentColor(id)
+        val mix = androidx.compose.ui.graphics.lerp(base, accent, 0.65f)
+        val lum = 0.2126f * mix.red + 0.7152f * mix.green + 0.0722f * mix.blue
+        return when {
+            lum < 0.02f -> Color(0xFF94A3B8)
+            lum < 0.32f -> androidx.compose.ui.graphics.lerp(
+                mix,
+                Color.White,
+                ((0.32f - lum) / (1f - lum)).coerceIn(0f, 0.72f)
+            )
+            else -> mix
+        }
+    }
+
+    fun density(id: Byte): Float =
+        customSpec(id)?.density ?: MaterialType.fromId(id).effectiveDensity()
+
+    fun viscosity(id: Byte): Int =
+        customSpec(id)?.viscosity ?: MaterialType.fromId(id).effectiveViscosity()
+
+    fun specificHeat(id: Byte): Float =
+        customSpec(id)?.specificHeat ?: MaterialType.fromId(id).specificHeat
+
+    fun thermalConductivity(id: Byte): Float =
+        customSpec(id)?.thermalConductivity ?: MaterialType.fromId(id).thermalConductivity
+
+    fun defaultTempC(id: Byte): Float =
+        customSpec(id)?.defaultTempC ?: MaterialType.fromId(id).defaultTempC
+
+    fun flashPointC(id: Byte): Float? {
+        val spec = customSpec(id)
+        if (spec != null) return if (spec.isFlammable && spec.burnRatePerTick > 0f) spec.flashPointC else null
+        return MaterialType.fromId(id).effectiveFlashPointC()
+    }
+
+    fun autoIgnitionC(id: Byte): Float? {
+        val spec = customSpec(id)
+        if (spec != null) return if (spec.isFlammable && spec.burnRatePerTick > 0f) spec.autoIgnitionC else null
+        return MaterialType.fromId(id).effectiveAutoIgnitionC()
+    }
+
+    fun boilingPointC(id: Byte): Float? =
+        customSpec(id)?.boilingPointC ?: MaterialType.fromId(id).effectiveBoilingPointC()
+
+    fun freezingPointC(id: Byte): Float? =
+        customSpec(id)?.let { it.freezingPointC } ?: MaterialType.fromId(id).freezingPointC
+
+    fun combustionTempC(id: Byte): Float =
+        customSpec(id)?.combustionTempC ?: MaterialType.fromId(id).effectiveCombustionTempC()
+
+    fun burnRatePerTick(id: Byte): Float {
+        val spec = customSpec(id)
+        if (spec != null) return if (spec.isFlammable) spec.burnRatePerTick else 0f
+        return MaterialType.fromId(id).effectiveBurnRatePerTick()
+    }
+
+    fun flameColorStyle(id: Byte): Byte =
+        customSpec(id)?.flameColorStyle ?: MaterialType.fromId(id).effectiveFlameColorStyle()
+
+    fun producesSmoke(id: Byte): Boolean =
+        customSpec(id)?.producesSmoke ?: MaterialType.fromId(id).effectiveProducesSmoke()
+
+    fun isOxidizer(id: Byte): Boolean =
+        customSpec(id)?.isOxidizer ?: MaterialType.fromId(id).effectiveIsOxidizer()
+
+    fun isRocketPropellant(id: Byte): Boolean =
+        customSpec(id)?.isRocketPropellant ?: MaterialType.fromId(id).isRocketPropellant
+
+    fun miscibility(id: Byte): MiscibilityGroup =
+        customSpec(id)?.miscibility ?: MaterialType.fromId(id).effectiveMiscibility()
+
+    fun isFlammable(id: Byte): Boolean =
+        burnRatePerTick(id) > 0f && flashPointC(id) != null
+
+    fun flameabilityBurnXX(id: Byte): Int? =
+        FlameabilityMath.burnXX(burnRatePerTick(id), flashPointC(id) != null)
+
+    fun flameabilityHeatYY(id: Byte): Int? =
+        FlameabilityMath.heatYY(flashPointC(id), burnRatePerTick(id), flashPointC(id) != null)
+
+    fun flameabilityCode(id: Byte): String? =
+        FlameabilityMath.formatCode(burnRatePerTick(id), flashPointC(id), flashPointC(id) != null)
+
+    fun areMiscible(id1: Byte, id2: Byte): Boolean {
+        if (id1 == id2) return false
+        if (phase(id1) != PhaseState.LIQUID || phase(id2) != PhaseState.LIQUID) return false
+        val m1 = miscibility(id1)
+        val m2 = miscibility(id2)
+        if (m1 == MiscibilityGroup.NONE || m2 == MiscibilityGroup.NONE) return false
+        if (m1 == m2) return true
+        if (m1 == MiscibilityGroup.AMPHIPHILIC && (m2 == MiscibilityGroup.HYDROCARBON || m2 == MiscibilityGroup.AQUEOUS)) return true
+        if (m2 == MiscibilityGroup.AMPHIPHILIC && (m1 == MiscibilityGroup.HYDROCARBON || m1 == MiscibilityGroup.AQUEOUS)) return true
+        return false
+    }
+
+    fun allPaletteIds(): List<Byte> {
+        val baseIds = MaterialType.paletteMaterials
+            .filter { !it.isCustomSlot }
+            .map { it.id }
+        val customIds = CustomFuelRegistry.getAllSpecs().map { it.slotId }
+        return baseIds + customIds
+    }
+
+    fun allPourableFluidIds(): List<Byte> {
+        val baseIds = MaterialType.pourableFluids
+            .filter { !it.isCustomSlot }
+            .map { it.id }
+        val customIds = CustomFuelRegistry.getAllSpecs().map { it.slotId }
+        return baseIds + customIds
+    }
+}
+

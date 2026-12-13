@@ -18,9 +18,10 @@
 - **Pen**: Tap or drag on the `162 × 264` grid (`324 × 528` crisp 2x render) to draw walls or pour fluids, powders, and elements directly—liquids, powders, and walls replace gases, liquids, and powders underneath without cutting through existing solid walls, while flames go inside any material to heat, melt, ignite, or boil it.
 - **Eraser**: Remove materials cell-by-cell.
 - **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), `Flameability XX/YY` (if flammable), and burning status.
+- **Tap (Yellow Tap Icon)**: Pick any fluid or powder and draw a yellow Tap valve that continuously releases that fluid or powder from itself until erased.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
 - **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 72-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons.
+- **All (Material Palette)**: Opens the full 72-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
 - **Quick Shortcuts Row (`Water`, `Wall`, `Flame`, `Mix`)**: Instant 1-tap shortcuts to `Water`, `Brick Wall`, `Flame`, and `Auto Powder Mix`, plus contextual **Color** / **Tune** buttons when `Solid Concrete` or `Exploder Block` is active.
 - **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the live chamber cleanly.
 
@@ -28,10 +29,10 @@
 - **Save & Save As (`Save` icon)**: Blueprints **never** overwrite automatically while you play, mix, or exit. Tap **Save** to overwrite the open blueprint with your current canvas, or tap **Save As...** to enter a new name and save it as a separate blueprint without modifying the original.
 - **Play / Pause & Speed**: Tap the speed chip (`1x` / `2x`) or long-press for `0.5x`, `1x`, `2x`, `3x`, `4x`. When paused, **Step 1 Frame** advances a single physics tick.
 - **Auto-Pour Fluids (mL)**: Dispense exact mL/L volumes of multiple liquids in **Pre-Blended** or **Sequential Drop** mode.
-- **Auto Powder Mix (Recipes)**: Select a powder recipe, choose **Blend & Craft** or **Raw Ratio Grains**, pick `80–600` grains, and let the dispenser interleave exact ratios.
-- **Custom Fuel Designer**: Customize Slots `A–D` (`Custom Blend A–D`) with your own name, formula, color, density, viscosity, flash point, burn speed, flame color, miscibility, smoke, and oxidiser flag.
+- **Auto Powder Mix (Recipes & Custom Mixes)**: Select any built-in recipe or tap **+ Custom Mix** to pick any dry powders, adjust exact **per-powder grain quantities**, scale batch totals (`20–1,200` grains), toggle **Blend & Craft** vs **Raw Ratio Grains**, and save or delete your own powder mixes.
+- **Custom Fluid Designer**: Customize Slots `A–D` or tap **+ New Fluid** to create unlimited live custom fluids (up to 51 simultaneous blends), pick a **Base Oil / Fluid** preset, tune exact **`Flameability XX/YY`** (`01–99`) sliders/steppers, density, viscosity, boiling/freezing/auto-ignition/peak/spawn temperatures, heat capacity, thermal conductivity, flame color (`0–8`), miscibility, smoke, oxidiser, and propellant properties.
 - **IR Thermal Vision**: Switches rendering to a live temperature heatmap (`-269°C` deep violet/blue up to `2,750°C+` white-hot).
-- **Phone Tilt Gravity**: Uses your phone's accelerometer to tilt gravity dynamically.
+- **Phone Tilt Gravity**: Uses smoothed accelerometer vectors to rotate full 2D gravity toward any angle as you tilt your phone—liquids pour, powders slide, and hot gases/vapors rise strictly opposite the active gravity vector.
 - **Pages Manager / Rename & Edit / Main Menu**: Switch blueprints, edit ambient temperature/gravity, export `.fluds`, or return to the Main Menu without overwriting saved blueprints.
 
 ---
@@ -64,8 +65,10 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
    - `AQUEOUS` liquids blend together slowly.
    - `AMPHIPHILIC` fuels (*Methanol*, *Ethanol*, and certain Custom Blends) mix with **both** hydrocarbons and water.
    - Immiscible liquids separate cleanly by density.
-5. **Phase Changes & Extreme Heat**:
+5. **Phase Changes, Oil Vapor Condensation & Extreme Heat**:
    - `Water` freezes to `Ice` (`≤ 0°C`) and boils to `Steam` (`≥ 100°C`); `Steam` cools back into falling `Water` (`≤ 96°C`).
+   - Heated or boiling hydrocarbons (`Crude Oil`, `Diesel`, `Bunker Heavy Oil`, `Kerosene`, `Petrol`, custom oils, etc.) vaporize cleanly into buoyant `Oil Vapor` carrying their exact source oil identity and condense back into the original liquid oil when cooled or tilted into cold zones.
+   - Buoyant gases (`Steam`, `Soot / Smoke`, `Oil Vapor`, `Cryo Vapor`, `Flame`) swirl naturally opposite the active 2D tilt-gravity vector and vent cleanly across open chamber borders instead of clumping on ceilings.
    - `Tin Powder` (`Sn`) melts into liquid `Molten Tin` at `232°C` and solidifies back into `Tin Powder` below `228°C`.
    - `Lava` solidifies into `Basalt Wall` (`≤ 650°C`); `Basalt Wall` melts into `Lava` (`≥ 1,280°C`).
    - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`); `Lab Glass` melts into `Lava` (`≥ 1,850°C`).
@@ -83,7 +86,7 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
 
 ---
 
-## 4. Complete Material Catalog (72 Selectable Items + 6 Automatic States)
+## 4. Complete Material Catalog (72 Built-In Selectable Items + Unlimited Custom Fluids & 8 Automatic States)
 
 ### Category 1: Fuels & Oils (16)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns top-down with smoke.
@@ -176,13 +179,15 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
 - **Lead Shield** (`Pb`) — Non-flammable wall — `ρ 11.34` • Heavy radiation shielding metal wall; blocks radioactive sparks and damps Uranium/Plutonium fission heat.
 
-### Automatic Simulation States (6 Non-Selectable Phase & Gas States)
+### Automatic & Tool-Placed Simulation States (8 Non-Palette States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
 - **Steam** (`H₂O(g)`): Rising water vapor that condenses back into falling `Water` below `96°C`.
+- **Oil Vapor** (`Oil(g)`): Buoyant vaporized fuel/oil mist that rises opposite gravity, vents cleanly at open edges, and condenses back into its original liquid hydrocarbon when cooled.
 - **Molten Tin** (`Sn(l)`): Liquid molten silver-pewter metal formed when `Tin Powder` is heated above `232°C`; solidifies back below `228°C`.
-- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons, smoke flares, and phosphorus.
+- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons, smoke flares, and phosphorus that vents cleanly past open borders.
 - **Rocket Exhaust** (`Plasma Jet`): `2,200°C` propulsion plume from `Hydrox`, `Hydrazine`, and `LOX`.
 - **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `LN₂`, `LOX`, and `Superfluid Helium`.
+- **Fluid/Powder Tap** (`Tap`): Yellow valve block placed by the **Tap** tool that continuously emits its assigned fluid or powder.
 
 ---
 

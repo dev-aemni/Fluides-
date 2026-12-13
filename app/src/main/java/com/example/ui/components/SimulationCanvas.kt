@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.simulation.FluidEngine
+import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
 import com.example.simulation.ProbeSample
 import com.example.ui.ToolMode
@@ -78,7 +79,9 @@ fun SimulationCanvas(
     modifier: Modifier = Modifier,
     brushRadiusCells: Float = brushRadius.toFloat(),
     autoPourStatusText: String? = null,
-    onStopAutoPour: () -> Unit = {}
+    onStopAutoPour: () -> Unit = {},
+    selectedMaterialId: Byte = selectedMaterial.id,
+    activePourMaterialId: Byte? = activePourMaterial?.id
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -146,9 +149,10 @@ fun SimulationCanvas(
                 val cellH = size.height / gridHeight
                 val center = Offset((gx + 0.5f) * cellW, (gy + 0.5f) * cellH)
                 val ringColor = when (toolMode) {
-                    ToolMode.PEN -> selectedMaterial.composeAccentColor
+                    ToolMode.PEN -> MaterialCatalog.composeAccentColor(selectedMaterialId)
                     ToolMode.ERASER -> Color(0xFFF87171)
                     ToolMode.PROBE -> Color(0xFF22D3EE)
+                    ToolMode.TAP -> Color(0xFFFACC15)
                 }
                 if (toolMode == ToolMode.PROBE) {
                     drawCircle(
@@ -204,11 +208,49 @@ fun SimulationCanvas(
             }
 
             AnimatedVisibility(
-                visible = activePourMl > 0 && activePourMaterial != null,
+                visible = toolMode == ToolMode.TAP,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
-                val pouredMat = activePourMaterial ?: selectedMaterial
+                Surface(
+                    color = Color(0xFF2D2203).copy(alpha = 0.94f),
+                    tonalElevation = 4.dp,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.testTag("active_tap_badge")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = TapFaucetIcon,
+                            contentDescription = null,
+                            tint = Color(0xFFFACC15),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(MaterialCatalog.composeBaseColor(selectedMaterialId))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        )
+                        Text(
+                            text = "Tap: ${MaterialCatalog.displayName(selectedMaterialId).substringBefore(" (")}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFFEF08A)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = activePourMl > 0 && (activePourMaterialId != null || activePourMaterial != null),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val pouredMatId = activePourMaterialId ?: activePourMaterial?.id ?: selectedMaterialId
                 val formattedVolume = remember(activePourMl) {
                     formatFluidVolume(activePourMl)
                 }
@@ -227,7 +269,7 @@ fun SimulationCanvas(
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(pouredMat.composeBaseColor)
+                                .background(MaterialCatalog.composeBaseColor(pouredMatId))
                                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         )
                         Icon(
@@ -237,7 +279,7 @@ fun SimulationCanvas(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "+$formattedVolume • ${pouredMat.effectiveDisplayName().substringBefore(" (")}",
+                            text = "+$formattedVolume • ${MaterialCatalog.displayName(pouredMatId).substringBefore(" (")}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -307,20 +349,26 @@ fun SimulationCanvas(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(sample.material.composeBaseColor)
+                            .background(MaterialCatalog.composeBaseColor(sample.materialId))
                             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                     )
                     Column {
                         val burningText = if (sample.isBurning) " • BURNING" else ""
-                        val flameText = sample.material.effectiveFlameabilityCode()?.let { " • $it" } ?: ""
+                        val flameText = MaterialCatalog.flameabilityCode(sample.materialId)?.let { " • $it" } ?: ""
+                        val tapId = sample.tapDispenseMaterialId
+                        val titleText = if (sample.materialId == MaterialType.TAP.id && tapId != null) {
+                            "Tap → ${MaterialCatalog.displayName(tapId)}"
+                        } else {
+                            "${MaterialCatalog.displayName(sample.materialId)} (${MaterialCatalog.formula(sample.materialId)})"
+                        }
                         Text(
-                            text = "${sample.material.effectiveDisplayName()} (${sample.material.effectiveFormula()})",
+                            text = titleText,
                             style = MaterialTheme.typography.titleSmall,
-                            color = sample.material.composeReadableNameColor
+                            color = MaterialCatalog.readableNameColor(tapId ?: sample.materialId)
                         )
                         val tempInt = if (sample.temperatureC.isFinite()) sample.temperatureC.roundToInt() else 22
                         Text(
-                            text = "${tempInt}°C • ${sample.material.effectiveDensity()} g/cm³$flameText$burningText",
+                            text = "${tempInt}°C • ${MaterialCatalog.density(sample.materialId)} g/cm³$flameText$burningText",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

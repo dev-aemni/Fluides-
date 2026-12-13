@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -7,22 +8,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +37,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,6 +52,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.simulation.CustomFuelRegistry
+import com.example.simulation.CustomFuelSpec
+import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
 import kotlin.math.roundToInt
@@ -52,11 +62,14 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MaterialPaletteSheet(
-    selectedMaterial: MaterialType,
-    onSelectMaterial: (MaterialType) -> Unit,
-    onInspectMaterial: (MaterialType) -> Unit,
+    selectedMaterialId: Byte,
+    customFuelSpecs: List<CustomFuelSpec> = CustomFuelRegistry.getAllSpecs(),
+    onSelectMaterialId: (Byte) -> Unit,
+    onInspectMaterialId: (Byte) -> Unit,
     onCustomizeConcrete: () -> Unit = {},
     onConfigureExploder: () -> Unit = {},
+    onCreateCustomFluid: () -> Unit = {},
+    onEditCustomFluid: (Byte) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -75,6 +88,10 @@ fun MaterialPaletteSheet(
     }
     var selectedCategory by remember { mutableStateOf<MaterialCategory?>(null) }
 
+    val allIdsByCategory = remember(customFuelSpecs) {
+        MaterialCatalog.allPaletteIds().groupBy { MaterialCatalog.category(it) }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -90,7 +107,7 @@ fun MaterialPaletteSheet(
                 style = MaterialTheme.typography.headlineSmall
             )
             Text(
-                text = "Filter by category (Fuels, Oxidisers, Base/Reactive Powders) or tap Info for specs.",
+                text = "Tap any item to equip it • Swipe down to close.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
@@ -128,24 +145,45 @@ fun MaterialPaletteSheet(
             ) {
                 val visibleCategories = if (selectedCategory != null) listOf(selectedCategory!!) else categories
                 visibleCategories.forEach { category ->
-                    val mats = MaterialType.paletteMaterials.filter { it.category == category }
-                    if (mats.isNotEmpty()) {
+                    val matIds = allIdsByCategory[category].orEmpty()
+                    if (matIds.isNotEmpty() || category == MaterialCategory.CUSTOM_FUELS) {
                         item(key = "header_${category.name}") {
-                            Text(
-                                text = category.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp)
+                            ) {
+                                Text(
+                                    text = category.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (category == MaterialCategory.CUSTOM_FUELS) {
+                                    FilledTonalButton(
+                                        onClick = onCreateCustomFluid,
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier
+                                            .height(40.dp)
+                                            .testTag("palette_new_custom_fluid_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Design Fluid", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
-                        items(mats, key = { it.name }) { mat ->
+                        items(matIds, key = { it.toInt() }) { id ->
                             MaterialRowCard(
-                                material = mat,
-                                selected = mat == selectedMaterial,
-                                onSelect = { onSelectMaterial(mat) },
-                                onInspect = { onInspectMaterial(mat) },
+                                materialId = id,
+                                selected = id == selectedMaterialId,
+                                onSelect = { onSelectMaterialId(id) },
+                                onInspect = { onInspectMaterialId(id) },
                                 onCustomizeConcrete = onCustomizeConcrete,
-                                onConfigureExploder = onConfigureExploder
+                                onConfigureExploder = onConfigureExploder,
+                                onEditCustomFluid = { onEditCustomFluid(id) }
                             )
                         }
                     }
@@ -157,17 +195,26 @@ fun MaterialPaletteSheet(
 
 @Composable
 private fun MaterialRowCard(
-    material: MaterialType,
+    materialId: Byte,
     selected: Boolean,
     onSelect: () -> Unit,
     onInspect: () -> Unit,
     onCustomizeConcrete: () -> Unit,
-    onConfigureExploder: () -> Unit
+    onConfigureExploder: () -> Unit,
+    onEditCustomFluid: () -> Unit
 ) {
-    val flameCode = material.effectiveFlameabilityCode()
-    val effectiveName = material.effectiveDisplayName()
-    val effectiveFormula = material.effectiveFormula()
-    val effectiveDensity = material.effectiveDensity()
+    val enumMatch = MaterialCatalog.enumOrNull(materialId)
+    val flameCode = MaterialCatalog.flameabilityCode(materialId)
+    val effectiveName = MaterialCatalog.displayName(materialId)
+    val effectiveFormula = MaterialCatalog.formula(materialId)
+    val effectiveDensity = MaterialCatalog.density(materialId)
+    val baseCol = MaterialCatalog.composeBaseColor(materialId)
+    val accentCol = MaterialCatalog.composeAccentColor(materialId)
+    val readableNameColor = MaterialCatalog.readableNameColor(materialId)
+    val defTempC = MaterialCatalog.defaultTempC(materialId)
+    val isCustom = CustomFuelRegistry.isCustomId(materialId)
+    val tagKey = enumMatch?.name?.lowercase() ?: "custom_${materialId.toInt()}"
+
     OutlinedCard(
         onClick = onSelect,
         colors = CardDefaults.outlinedCardColors(
@@ -179,7 +226,7 @@ private fun MaterialRowCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("palette_item_${material.name.lowercase()}")
+            .testTag("palette_item_$tagKey")
     ) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -190,7 +237,7 @@ private fun MaterialRowCard(
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
-                                listOf(material.composeAccentColor, material.composeBaseColor)
+                                listOf(accentCol, baseCol)
                             )
                         )
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
@@ -204,7 +251,7 @@ private fun MaterialRowCard(
                     Text(
                         text = effectiveName,
                         style = MaterialTheme.typography.titleSmall,
-                        color = material.composeReadableNameColor,
+                        color = readableNameColor,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Text(
@@ -213,10 +260,10 @@ private fun MaterialRowCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (flameCode != null) {
-                        androidx.compose.material3.Surface(
+                        Surface(
                             color = Color(0xFF3B1907),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66F97316))
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, Color(0x66F97316))
                         ) {
                             Text(
                                 text = flameCode,
@@ -230,9 +277,9 @@ private fun MaterialRowCard(
             },
             supportingContent = {
                 val statusText = if (flameCode != null) {
-                    "Flameability $flameCode • ρ $effectiveDensity g/cm³ • ${material.defaultTempC.roundToInt()}°C"
+                    "Flameability $flameCode • ρ $effectiveDensity g/cm³ • ${defTempC.roundToInt()}°C"
                 } else {
-                    "ρ $effectiveDensity g/cm³ • ${material.defaultTempC.roundToInt()}°C • Non-flammable"
+                    "ρ $effectiveDensity g/cm³ • ${defTempC.roundToInt()}°C • Non-flammable"
                 }
                 Text(
                     text = statusText,
@@ -241,7 +288,7 @@ private fun MaterialRowCard(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (material == MaterialType.CONCRETE) {
+                    if (materialId == MaterialType.CONCRETE.id) {
                         IconButton(
                             onClick = onCustomizeConcrete,
                             modifier = Modifier
@@ -254,7 +301,7 @@ private fun MaterialRowCard(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                    } else if (material == MaterialType.EXPLODER) {
+                    } else if (materialId == MaterialType.EXPLODER.id) {
                         IconButton(
                             onClick = onConfigureExploder,
                             modifier = Modifier
@@ -265,6 +312,17 @@ private fun MaterialRowCard(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = "Configure Exploder power and sensitivity",
                                 tint = Color(0xFFF97316)
+                            )
+                        }
+                    } else if (isCustom) {
+                        IconButton(
+                            onClick = onEditCustomFluid,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Edit custom fluid $effectiveName",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -280,7 +338,7 @@ private fun MaterialRowCard(
                         onClick = onInspect,
                         modifier = Modifier
                             .size(48.dp)
-                            .testTag("inspect_material_${material.name.lowercase()}")
+                            .testTag("inspect_material_$tagKey")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Info,

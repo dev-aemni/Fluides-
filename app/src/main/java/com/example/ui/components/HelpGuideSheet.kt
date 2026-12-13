@@ -87,7 +87,7 @@ fun HelpGuideSheet(
             "Controls",
             "Flameability XX/YY",
             "Physics",
-            "72 Materials",
+            "Materials",
             "Recipes & Builds"
         )
     }

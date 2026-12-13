@@ -1110,5 +1110,184 @@ class FluidEngineTest {
             )
         }
     }
+
+    @Test
+    fun tapToolPlacesYellowValveAndContinuouslyReleasesAssignedFluidAndPowder() {
+        assertTrue("TAP should be a tool-placed solid excluded from paletteMaterials", MaterialType.TAP !in MaterialType.paletteMaterials)
+
+        val engine = FluidEngine(width = 24, height = 24)
+        // Non-fluid/non-powder cannot be placed as a Tap
+        val invalidAdded = engine.paintTapDisc(12, 12, 0f, MaterialType.BRICK)
+        assertTrue("Solid Brick must not be accepted as a Tap payload", invalidAdded == 0)
+
+        // Place a Water Tap on the left and a Sand Tap on the right
+        val waterTapAdded = engine.paintTapDisc(6, 4, 0f, MaterialType.WATER)
+        val sandTapAdded = engine.paintTapDisc(17, 4, 0f, MaterialType.SAND)
+        assertTrue(waterTapAdded == 1 && sandTapAdded == 1)
+        assertTrue(engine.types[4 * 24 + 6] == MaterialType.TAP.id)
+        assertTrue(engine.types[4 * 24 + 17] == MaterialType.TAP.id)
+
+        // Probe reports both the Tap block and its assigned dispense material
+        val waterProbe = engine.sampleAt(6, 4)
+        val sandProbe = engine.sampleAt(17, 4)
+        assertTrue(waterProbe?.material == MaterialType.TAP && waterProbe.tapDispenseMaterial == MaterialType.WATER)
+        assertTrue(sandProbe?.material == MaterialType.TAP && sandProbe.tapDispenseMaterial == MaterialType.SAND)
+
+        // Stepping spawns continuous Water and Sand from their respective Taps
+        repeat(16) { engine.step() }
+        val waterCount = countMaterial(engine, MaterialType.WATER)
+        val sandCount = countMaterial(engine, MaterialType.SAND)
+        assertTrue("Water Tap should continuously release Water drops (count=$waterCount)", waterCount >= 4)
+        assertTrue("Sand Tap should continuously release Sand grains (count=$sandCount)", sandCount >= 4)
+        assertTrue("Tap blocks remain solid in place while emitting", countMaterial(engine, MaterialType.TAP) == 2)
+
+        // Snapshot reload preserves Tap payload in life[] and renders yellow valve pixel
+        val restored = FluidEngine(width = 24, height = 24)
+        restored.loadSnapshot(engine.types.copyOf(), engine.temps.copyOf(), engine.life.copyOf())
+        assertTrue(restored.sampleAt(6, 4)?.tapDispenseMaterial == MaterialType.WATER)
+        assertTrue(restored.sampleAt(17, 4)?.tapDispenseMaterial == MaterialType.SAND)
+        restored.renderPixels()
+        val tapArgb = restored.getRenderedCellArgb(6, 4)
+        val r = (tapArgb shr 16) and 0xFF
+        val g = (tapArgb shr 8) and 0xFF
+        val b = tapArgb and 0xFF
+        assertTrue("Tap cell should render yellow valve tones (r=$r, g=$g, b=$b)", r > 180 && g > 140 && b < 100)
+    }
+
+    @Test
+    fun thickOilVaporRisesOppositeRotatedGravityAndCondensesBackToParentOil() {
+        val engine = FluidEngine(width = 20, height = 24)
+        engine.ambientTempC = 22f
+        // Boil Crude Oil inside a chamber to verify Oil Vapor forms carrying Crude Oil as parent
+        for (x in 6..12) {
+            val idx = 18 * 20 + x
+            engine.types[idx] = MaterialType.CRUDE_OIL.id
+            engine.temps[idx] = MaterialType.CRUDE_OIL.boilingPointC!! + 16f
+            engine.life[idx] = 100
+        }
+        repeat(10) { engine.step() }
+
+        val vaporCells = (0 until engine.size).filter { engine.types[it] == MaterialType.OIL_VAPOR.id }
+        assertTrue(
+            "Superheated Crude Oil should vaporize into OIL_VAPOR (vapor=${vaporCells.size})",
+            vaporCells.isNotEmpty()
+        )
+
+        // Cool all vapor cells and verify they condense directly back into Crude Oil (not random liquid or stuck gas)
+        val condEngine = FluidEngine(width = 16, height = 16)
+        condEngine.ambientTempC = 10f
+        for (x in 5..9) {
+            val idx = 10 * 16 + x
+            condEngine.types[idx] = MaterialType.OIL_VAPOR.id
+            condEngine.temps[idx] = 40f // below Crude Oil boilingPointC (210C)
+            condEngine.life[idx] = MaterialType.CRUDE_OIL.id
+        }
+        repeat(20) { condEngine.step() }
+        assertTrue(
+            "Cooled OIL_VAPOR must condense back into parent CRUDE_OIL",
+            countMaterial(condEngine, MaterialType.CRUDE_OIL) >= 1
+        )
+
+        // Verify hot OIL_VAPOR moves opposite rotated gravity (gravityX = 1f -> buoyant gas drifts toward left side x < 8)
+        val tiltEngine = FluidEngine(width = 18, height = 18)
+        tiltEngine.ambientTempC = 320f // keep above boiling so it stays vapor
+        tiltEngine.gravityX = 1.0f
+        tiltEngine.gravityY = 0.0f
+        for (y in 7..10) {
+            val idx = y * 18 + 11
+            tiltEngine.types[idx] = MaterialType.OIL_VAPOR.id
+            tiltEngine.temps[idx] = 350f
+            tiltEngine.life[idx] = MaterialType.BUNKER_OIL.id
+        }
+        repeat(16) { tiltEngine.step() }
+        var avgX = 0f
+        var count = 0
+        for (y in 0 until 18) {
+            for (x in 0 until 18) {
+                if (tiltEngine.types[y * 18 + x] == MaterialType.OIL_VAPOR.id) {
+                    avgX += x
+                    count++
+                }
+            }
+        }
+        if (count > 0) {
+            avgX /= count
+            assertTrue("Hot vapor under +X gravity must rise toward left side (avgX=$avgX)", avgX < 10f)
+        }
+
+        // Verify smoke reaching open ceiling vents off rather than piling permanently
+        val ventEngine = FluidEngine(width = 16, height = 16)
+        for (x in 4..11) {
+            ventEngine.types[0 * 16 + x] = MaterialType.SMOKE.id
+            ventEngine.temps[0 * 16 + x] = 90f
+            ventEngine.life[0 * 16 + x] = 60
+        }
+        repeat(10) { ventEngine.step() }
+        assertTrue(
+            "Smoke at open top border should vent instead of building ceiling clumps (remaining=${countMaterial(ventEngine, MaterialType.SMOKE)})",
+            countMaterial(ventEngine, MaterialType.SMOKE) < 8
+        )
+    }
+
+    @Test
+    fun unlimitedCustomFluidsSupportDynamicSlotsFlameabilityRoundTripAndEnginePaint() {
+        val baseSpec = CustomFuelRegistry.specFromBaseMaterial(
+            baseMatId = MaterialType.DIESEL.id,
+            targetSlotId = CustomFuelRegistry.allocateNextSlotId()!!
+        ).copy(
+            name = "HyperDiesel Alpha",
+            formula = "HD-45",
+            burnRatePerTick = com.example.simulation.FlameabilityMath.burnRateForXX(45),
+            flashPointC = com.example.simulation.FlameabilityMath.flashPointForYY(22)
+        )
+        val created = CustomFuelRegistry.createNewSpec(null, baseSpec)
+        try {
+            val id = created.slotId
+            assertTrue("Dynamic custom fluid ID must be >= 80, got $id", id >= 80)
+            assertTrue(
+                "XX/YY round trip should stay calibrated (${com.example.simulation.MaterialCatalog.flameabilityCode(id)})",
+                (com.example.simulation.MaterialCatalog.flameabilityBurnXX(id) ?: 0) in 44..46 &&
+                    (com.example.simulation.MaterialCatalog.flameabilityHeatYY(id) ?: 0) in 21..23
+            )
+
+            val engine = FluidEngine(width = 16, height = 16)
+            val added = engine.paintDisc(8, 8, radiusCells = 1f, materialId = id)
+            assertTrue("Should paint dynamic custom fluid ID $id cleanly (added=$added)", added == 5)
+            val probe = engine.sampleAt(8, 8)
+            assertTrue("Probe should report dynamic materialId=$id", probe?.materialId == id)
+            assertTrue(
+                "MaterialCatalog should resolve dynamic custom fluid name & base material",
+                com.example.simulation.MaterialCatalog.displayName(id) == "HyperDiesel Alpha" &&
+                    CustomFuelRegistry.getSpec(id)?.baseMaterialName == MaterialType.DIESEL.displayName
+            )
+
+            // Deleting dynamic slot removes it cleanly
+            assertTrue("Should delete dynamic slot $id", CustomFuelRegistry.deleteSpec(null, id))
+            assertTrue("Deleted slot should no longer be in registry", CustomFuelRegistry.getSpec(id) == null)
+        } finally {
+            CustomFuelRegistry.deleteSpec(null, created.slotId)
+        }
+    }
+
+    @Test
+    fun customPowderRecipeNormalizationSumsTo100AndPreservesExactGrainCounts() {
+        val pcts = com.example.simulation.PowderRecipeRegistry.computeNormalizedPercentages(listOf(80, 45, 25))
+        assertTrue("Normalized percentages must sum to 100, got ${pcts.sum()}", pcts.sum() == 100)
+
+        val custom = com.example.simulation.PowderRecipeRegistry.buildCustomRecipe(
+            id = "test_mix_1",
+            name = "Heavy Spark Batch",
+            entries = listOf(
+                MaterialType.OXIDISER_SALT to 80,
+                MaterialType.MAGNESIUM_GRAIN to 45,
+                MaterialType.COPPER_SALT to 25
+            )
+        )
+        assertTrue(custom.isCustom)
+        assertTrue(custom.defaultGrains == 150)
+        assertTrue(custom.customIngredientGrains == listOf(80, 45, 25))
+        assertTrue(custom.ingredients.sumOf { it.ratioPercent } == 100)
+    }
 }
+
 

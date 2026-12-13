@@ -1,5 +1,10 @@
 package com.example.simulation
 
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
 data class PowderIngredient(
     val material: MaterialType,
     val ratioPercent: Int,
@@ -13,10 +18,16 @@ data class PowderRecipe(
     val formula: String,
     val subtitle: String,
     val reactionTag: String,
-    val ingredients: List<PowderIngredient>
+    val ingredients: List<PowderIngredient>,
+    val isCustom: Boolean = false,
+    val defaultGrains: Int = 240,
+    val customIngredientGrains: List<Int>? = null
 )
 
 object PowderRecipeRegistry {
+    private const val PREFS_NAME = "fluides_custom_powder_mixes"
+    private const val KEY_RECIPES = "custom_powder_recipes_json"
+
     val recipes: List<PowderRecipe> = listOf(
         PowderRecipe(
             id = "blast_powder",
@@ -84,4 +95,140 @@ object PowderRecipeRegistry {
             )
         )
     )
+
+    @Volatile
+    private var customRecipesList: List<PowderRecipe> = emptyList()
+
+    fun customRecipes(): List<PowderRecipe> = customRecipesList
+
+    fun allRecipes(): List<PowderRecipe> = recipes + customRecipesList
+
+    fun computeNormalizedPercentages(grainWeights: List<Int>): List<Int> {
+        if (grainWeights.isEmpty()) return emptyList()
+        val sanitized = grainWeights.map { it.coerceAtLeast(1) }
+        val total = sanitized.sum().coerceAtLeast(1)
+        val exacts = sanitized.map { (it * 100.0) / total }
+        val floors = exacts.map { it.toInt() }.toMutableList()
+        var rem = 100 - floors.sum()
+        val order = exacts.indices.sortedByDescending { exacts[it] - floors[it] }
+        var cursor = 0
+        while (rem > 0 && order.isNotEmpty()) {
+            floors[order[cursor % order.size]]++
+            rem--
+            cursor++
+        }
+        return floors
+    }
+
+    fun buildCustomRecipe(
+        id: String,
+        name: String,
+        entries: List<Pair<MaterialType, Int>>
+    ): PowderRecipe {
+        val valid = entries.filter { it.first.phase == PhaseState.POWDER && it.second > 0 }
+            .ifEmpty { listOf(MaterialType.OXIDISER_SALT to 120, MaterialType.CHARCOAL_DUST to 120) }
+        val grainsList = valid.map { it.second.coerceIn(1, 2000) }
+        val total = grainsList.sum().coerceIn(10, 2400)
+        val pcts = computeNormalizedPercentages(grainsList)
+        val ingredients = valid.mapIndexed { idx, (mat, g) ->
+            PowderIngredient(
+                material = mat,
+                ratioPercent = pcts[idx],
+                partsLabel = "$g grains"
+            )
+        }
+        val cleanName = name.trim().ifBlank { "Custom Powder Mix" }
+        val formulaStr = valid.take(4).joinToString("+") {
+            it.first.formula.substringBefore("(").take(5)
+        }
+        return PowderRecipe(
+            id = id.ifBlank { "custom_${System.currentTimeMillis()}" },
+            targetMaterial = valid.maxByOrNull { it.second }?.first ?: MaterialType.BLAST_POWDER,
+            name = cleanName,
+            formula = formulaStr,
+            subtitle = "Custom powder blend • ${valid.size} powders ($total grains batch)",
+            reactionTag = "Custom Ratio Mix",
+            ingredients = ingredients,
+            isCustom = true,
+            defaultGrains = total,
+            customIngredientGrains = grainsList
+        )
+    }
+
+    fun saveCustomRecipe(context: Context?, recipe: PowderRecipe): PowderRecipe {
+        val normalized = recipe.copy(isCustom = true)
+        val idx = customRecipesList.indexOfFirst { it.id == normalized.id }
+        val next = if (idx >= 0) {
+            customRecipesList.toMutableList().apply { this[idx] = normalized }
+        } else {
+            customRecipesList + normalized
+        }
+        customRecipesList = next
+        context?.let { saveToPrefs(it, next) }
+        return normalized
+    }
+
+    fun deleteCustomRecipe(context: Context?, id: String): Boolean {
+        val next = customRecipesList.filterNot { it.id == id }
+        if (next.size == customRecipesList.size) return false
+        customRecipesList = next
+        context?.let { saveToPrefs(it, next) }
+        return true
+    }
+
+    fun loadFromPrefs(context: Context) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_RECIPES, null) ?: return
+            val arr = JSONArray(raw)
+            val loaded = mutableListOf<PowderRecipe>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optString("id", "").ifBlank { continue }
+                val name = obj.optString("name", "Custom Mix")
+                val ingArr = obj.optJSONArray("ingredients") ?: continue
+                val pairs = mutableListOf<Pair<MaterialType, Int>>()
+                for (j in 0 until ingArr.length()) {
+                    val ingObj = ingArr.getJSONObject(j)
+                    val matId = ingObj.optInt("materialId", 0).toByte()
+                    val mat = MaterialType.fromId(matId)
+                    val grains = ingObj.optInt("grains", 20).coerceIn(1, 2000)
+                    if (mat.phase == PhaseState.POWDER) {
+                        pairs += mat to grains
+                    }
+                }
+                if (pairs.isNotEmpty()) {
+                    loaded += buildCustomRecipe(id, name, pairs)
+                }
+            }
+            customRecipesList = loaded
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveToPrefs(context: Context, list: List<PowderRecipe>) {
+        try {
+            val arr = JSONArray()
+            list.forEach { recipe ->
+                val obj = JSONObject()
+                obj.put("id", recipe.id)
+                obj.put("name", recipe.name)
+                val ingArr = JSONArray()
+                val grainsList = recipe.customIngredientGrains
+                recipe.ingredients.forEachIndexed { idx, ing ->
+                    val ingObj = JSONObject()
+                    ingObj.put("materialId", ing.material.id.toInt())
+                    ingObj.put("grains", grainsList?.getOrNull(idx) ?: ((recipe.defaultGrains * ing.ratioPercent) / 100f).roundToInt().coerceAtLeast(1))
+                    ingArr.put(ingObj)
+                }
+                obj.put("ingredients", ingArr)
+                arr.put(obj)
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_RECIPES, arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
 }

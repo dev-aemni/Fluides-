@@ -1,8 +1,13 @@
 package com.example.data
 
+import android.content.Context
 import android.util.Base64
+import com.example.simulation.CustomFuelRegistry
+import com.example.simulation.CustomFuelSpec
 import com.example.simulation.FluidEngine
+import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
+import com.example.simulation.MiscibilityGroup
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -196,7 +201,7 @@ object GridCodec {
 
     fun exportFluds(page: SimulationPageEntity): String {
         val obj = org.json.JSONObject()
-        obj.put("format", "fluds-v1")
+        obj.put("format", "fluds-v2")
         obj.put("name", page.name)
         obj.put("notes", page.notes)
         obj.put("ambientTempC", page.ambientTempC.toDouble())
@@ -205,11 +210,12 @@ object GridCodec {
         obj.put("gridHeight", page.gridHeight)
         obj.put("particleCount", page.particleCount)
         obj.put("compressedGridBase64", page.compressedGridBase64)
+        obj.put("customFuels", CustomFuelRegistry.serializeSpecsToJsonArray())
         obj.put("exportedAt", System.currentTimeMillis())
         return obj.toString(2)
     }
 
-    fun importFluds(rawText: String): SimulationPageEntity? {
+    fun importFluds(rawText: String, context: Context? = null): SimulationPageEntity? {
         if (rawText.isBlank()) return null
         return try {
             val obj = org.json.JSONObject(rawText.trim())
@@ -217,6 +223,49 @@ object GridCodec {
             if (!format.startsWith("fluds-")) return null
             val compressed = obj.optString("compressedGridBase64", "")
             val decoded = decode(compressed, FluidEngine.GRID_WIDTH * FluidEngine.GRID_HEIGHT) ?: return null
+
+            val customArr = obj.optJSONArray("customFuels")
+            if (customArr != null) {
+                for (i in 0 until customArr.length()) {
+                    val cObj = customArr.optJSONObject(i) ?: continue
+                    val slotId = cObj.optInt("slotId", -1).toByte()
+                    if (!CustomFuelRegistry.isCustomId(slotId)) continue
+                    val isCustomized = cObj.optBoolean("isCustomized", false)
+                    if (!isCustomized && slotId.toInt() in 43..46) continue
+                    val fallback = CustomFuelRegistry.getSpec(slotId) ?: CustomFuelRegistry.getAllSpecs().first()
+                    val burnRate = cObj.optDouble("burnRatePerTick", fallback.burnRatePerTick.toDouble()).toFloat()
+                    val spec = CustomFuelSpec(
+                        slotId = slotId,
+                        name = cObj.optString("name", fallback.name),
+                        formula = cObj.optString("formula", fallback.formula),
+                        baseColor = cObj.optInt("baseColor", fallback.baseColor),
+                        accentColor = cObj.optInt("accentColor", fallback.accentColor),
+                        density = cObj.optDouble("density", fallback.density.toDouble()).toFloat(),
+                        viscosity = cObj.optInt("viscosity", fallback.viscosity).coerceIn(1, 10),
+                        flashPointC = cObj.optDouble("flashPointC", fallback.flashPointC.toDouble()).toFloat(),
+                        autoIgnitionC = cObj.optDouble("autoIgnitionC", fallback.autoIgnitionC.toDouble()).toFloat(),
+                        boilingPointC = cObj.optDouble("boilingPointC", fallback.boilingPointC.toDouble()).toFloat(),
+                        combustionTempC = cObj.optDouble("combustionTempC", fallback.combustionTempC.toDouble()).toFloat(),
+                        burnRatePerTick = burnRate,
+                        flameColorStyle = cObj.optInt("flameColorStyle", fallback.flameColorStyle.toInt()).toByte(),
+                        miscibility = runCatching {
+                            MiscibilityGroup.valueOf(cObj.optString("miscibility", fallback.miscibility.name))
+                        }.getOrDefault(fallback.miscibility),
+                        producesSmoke = cObj.optBoolean("producesSmoke", fallback.producesSmoke),
+                        isOxidizer = cObj.optBoolean("isOxidizer", fallback.isOxidizer),
+                        isCustomized = true,
+                        isFlammable = if (cObj.has("isFlammable")) cObj.optBoolean("isFlammable", true) else burnRate > 0f,
+                        defaultTempC = cObj.optDouble("defaultTempC", fallback.defaultTempC.toDouble()).toFloat(),
+                        specificHeat = cObj.optDouble("specificHeat", fallback.specificHeat.toDouble()).toFloat(),
+                        thermalConductivity = cObj.optDouble("thermalConductivity", fallback.thermalConductivity.toDouble()).toFloat(),
+                        freezingPointC = if (cObj.has("freezingPointC") && !cObj.isNull("freezingPointC")) cObj.optDouble("freezingPointC", -40.0).toFloat() else fallback.freezingPointC,
+                        isRocketPropellant = cObj.optBoolean("isRocketPropellant", fallback.isRocketPropellant),
+                        baseMaterialName = if (cObj.has("baseMaterialName") && !cObj.isNull("baseMaterialName")) cObj.optString("baseMaterialName") else fallback.baseMaterialName
+                    )
+                    CustomFuelRegistry.updateSpec(context, spec)
+                }
+            }
+
             val occupied = decoded.types.count { it.toInt() != 0 }
             val now = System.currentTimeMillis()
             val normalizedBase64 = if (
@@ -279,8 +328,7 @@ object GridCodec {
                 out[ty * thumbWidth + tx] = if (chosenId.toInt() == 0) {
                     bgArgb
                 } else {
-                    val mat = MaterialType.fromId(chosenId)
-                    if (((tx + ty) and 1) == 0) mat.effectiveBaseColor() else mat.effectiveAccentColor()
+                    if (((tx + ty) and 1) == 0) MaterialCatalog.baseColor(chosenId) else MaterialCatalog.accentColor(chosenId)
                 }
             }
         }

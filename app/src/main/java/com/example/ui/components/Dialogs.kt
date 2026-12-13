@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.simulation.BlockConfigRegistry
+import com.example.simulation.CustomFuelRegistry
+import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
 import kotlin.math.roundToInt
 
@@ -424,11 +426,33 @@ fun SaveAsDialog(
 @Composable
 fun MaterialSpecsDialog(
     material: MaterialType,
+    materialId: Byte = material.id,
     onSelectToPen: () -> Unit,
     onCustomizeConcrete: (() -> Unit)? = null,
     onConfigureExploder: (() -> Unit)? = null,
+    onEditCustomFluid: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val isCustom = CustomFuelRegistry.isCustomId(materialId)
+    val displayName = MaterialCatalog.displayName(materialId)
+    val formula = MaterialCatalog.formula(materialId)
+    val catLabel = MaterialCatalog.category(materialId).label
+    val description = MaterialCatalog.description(materialId)
+    val phaseName = MaterialCatalog.phase(materialId).name
+    val density = MaterialCatalog.density(materialId)
+    val viscosity = MaterialCatalog.viscosity(materialId)
+    val miscName = MaterialCatalog.miscibility(materialId).name
+    val specHeat = MaterialCatalog.specificHeat(materialId)
+    val cond = MaterialCatalog.thermalConductivity(materialId)
+    val defTemp = MaterialCatalog.defaultTempC(materialId)
+    val flameCode = MaterialCatalog.flameabilityCode(materialId)
+    val flashPt = MaterialCatalog.flashPointC(materialId)
+    val autoIgn = MaterialCatalog.autoIgnitionC(materialId)
+    val boilPt = MaterialCatalog.boilingPointC(materialId)
+    val freezePt = MaterialCatalog.freezingPointC(materialId)
+    val peakTemp = MaterialCatalog.combustionTempC(materialId)
+    val isRocket = MaterialCatalog.isRocketPropellant(materialId)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -437,18 +461,18 @@ fun MaterialSpecsDialog(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(material.composeBaseColor)
+                        .background(MaterialCatalog.composeBaseColor(materialId))
                         .border(1.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = material.effectiveDisplayName(),
+                        text = displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = material.composeReadableNameColor
+                        color = MaterialCatalog.readableNameColor(materialId)
                     )
                     Text(
-                        text = "${material.effectiveFormula()} • ${material.category.label}",
+                        text = "$formula • $catLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -458,35 +482,35 @@ fun MaterialSpecsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = material.description,
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(4.dp))
-                SpecRow("Phase State", material.phase.name)
-                SpecRow("Density", "${material.effectiveDensity()} g/cm³")
-                SpecRow("Viscosity Index", "${material.effectiveViscosity()} / 10")
-                SpecRow("Miscibility", material.effectiveMiscibility().name)
-                SpecRow("Specific Heat", "${material.specificHeat} J/(g·K)")
-                SpecRow("Conductivity", "${(material.thermalConductivity * 100).roundToInt()}%")
-                SpecRow("Spawn Temp", "${material.defaultTempC.roundToInt()} °C")
-                material.effectiveFlameabilityCode()?.let { code ->
-                    val xx = material.effectiveFlameabilityBurnXX()
-                    val yy = material.effectiveFlameabilityHeatYY()
+                SpecRow("Phase State", phaseName)
+                SpecRow("Density", "$density g/cm³")
+                SpecRow("Viscosity Index", "$viscosity / 10")
+                SpecRow("Miscibility", miscName)
+                SpecRow("Specific Heat", "$specHeat J/(g·K)")
+                SpecRow("Conductivity", "${(cond * 100).roundToInt()}%")
+                SpecRow("Spawn Temp", "${defTemp.roundToInt()} °C")
+                flameCode?.let { code ->
+                    val xx = MaterialCatalog.flameabilityBurnXX(materialId)
+                    val yy = MaterialCatalog.flameabilityHeatYY(materialId)
                     SpecRow("Flameability", "$code (Burn $xx / Heat $yy)")
                 }
-                if (material == MaterialType.EXPLODER) {
+                if (materialId == MaterialType.EXPLODER.id) {
                     SpecRow("Explosiveness", "${BlockConfigRegistry.exploderPower} / 10 (${BlockConfigRegistry.exploderRadiusCells()} cells)")
                     SpecRow("Lighting Sensitivity", "${BlockConfigRegistry.exploderSensitivity} / 10 (${BlockConfigRegistry.sensitivityLabel()})")
                 }
-                material.effectiveFlashPointC()?.let { SpecRow("Flash Point", "${it.roundToInt()} °C") }
-                material.effectiveAutoIgnitionC()?.let { SpecRow("Auto-Ignition", "${it.roundToInt()} °C") }
-                material.effectiveBoilingPointC()?.let { SpecRow("Boiling Point", "${it.roundToInt()} °C") }
-                material.freezingPointC?.let { SpecRow("Freezing / Solidify", "${it.roundToInt()} °C") }
-                if (material.effectiveFlashPointC() != null || material.isRocketPropellant) {
-                    SpecRow("Peak Flame Temp", "${material.effectiveCombustionTempC().roundToInt()} °C")
+                flashPt?.let { SpecRow("Flash Point", "${it.roundToInt()} °C") }
+                autoIgn?.let { SpecRow("Auto-Ignition", "${it.roundToInt()} °C") }
+                boilPt?.let { SpecRow("Boiling Point", "${it.roundToInt()} °C") }
+                freezePt?.let { SpecRow("Freezing / Solidify", "${it.roundToInt()} °C") }
+                if (flashPt != null || isRocket) {
+                    SpecRow("Peak Flame Temp", "${peakTemp.roundToInt()} °C")
                 }
-                if (material == MaterialType.CONCRETE && onCustomizeConcrete != null) {
+                if (materialId == MaterialType.CONCRETE.id && onCustomizeConcrete != null) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(
                         onClick = onCustomizeConcrete,
@@ -498,7 +522,7 @@ fun MaterialSpecsDialog(
                         Spacer(Modifier.width(6.dp))
                         Text("Customize Concrete Color")
                     }
-                } else if (material == MaterialType.EXPLODER && onConfigureExploder != null) {
+                } else if (materialId == MaterialType.EXPLODER.id && onConfigureExploder != null) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(
                         onClick = onConfigureExploder,
@@ -509,6 +533,18 @@ fun MaterialSpecsDialog(
                         Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Edit Explosiveness & Sensitivity")
+                    }
+                } else if (isCustom && onEditCustomFluid != null) {
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = onEditCustomFluid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("specs_edit_custom_fluid_button")
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tune in Custom Fluid Designer")
                     }
                 }
             }
