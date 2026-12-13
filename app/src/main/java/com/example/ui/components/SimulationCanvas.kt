@@ -345,30 +345,40 @@ fun SimulationCanvas(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
                 ) {
+                    val tapId = sample.tapDispenseMaterialId
+                    val moltenId = sample.moltenParentMaterialId
+                    val swatchId = tapId ?: moltenId ?: sample.materialId
                     Box(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(MaterialCatalog.composeBaseColor(sample.materialId))
+                            .background(MaterialCatalog.composeBaseColor(swatchId))
                             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                     )
                     Column {
                         val burningText = if (sample.isBurning) " • BURNING" else ""
                         val flameText = MaterialCatalog.flameabilityCode(sample.materialId)?.let { " • $it" } ?: ""
-                        val tapId = sample.tapDispenseMaterialId
-                        val titleText = if (sample.materialId == MaterialType.TAP.id && tapId != null) {
-                            "Tap → ${MaterialCatalog.displayName(tapId)}"
+                        val titleText = when {
+                            sample.materialId == MaterialType.TAP.id && tapId != null ->
+                                "Tap → ${MaterialCatalog.displayName(tapId)}"
+                            moltenId != null ->
+                                "Molten ${MaterialCatalog.displayName(moltenId)} (${MaterialCatalog.formula(moltenId)}(l))"
+                            else ->
+                                "${MaterialCatalog.displayName(sample.materialId)} (${MaterialCatalog.formula(sample.materialId)})"
+                        }
+                        val densityVal = if (moltenId != null) {
+                            ((MaterialCatalog.density(moltenId) * 0.94f) * 100f).toInt() / 100f
                         } else {
-                            "${MaterialCatalog.displayName(sample.materialId)} (${MaterialCatalog.formula(sample.materialId)})"
+                            MaterialCatalog.density(sample.materialId)
                         }
                         Text(
                             text = titleText,
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialCatalog.readableNameColor(tapId ?: sample.materialId)
+                            color = MaterialCatalog.readableNameColor(swatchId)
                         )
                         val tempInt = if (sample.temperatureC.isFinite()) sample.temperatureC.roundToInt() else 22
                         Text(
-                            text = "${tempInt}°C • ${MaterialCatalog.density(sample.materialId)} g/cm³$flameText$burningText",
+                            text = "${tempInt}°C • $densityVal g/cm³$flameText$burningText",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )

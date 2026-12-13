@@ -2113,31 +2113,31 @@ enum class MaterialType(
         accentColor = 0xFFFACC15.toInt(),
         description = "Continuous emitter valve placed by the Tap tool. Releases its assigned fluid or powder endlessly until erased."
     ),
-    OIL_VAPOR(
+    MOLTEN_METAL(
         id = 79,
-        displayName = "Fuel / Oil Vapor",
-        formula = "HC(g)",
-        category = MaterialCategory.GASES,
-        phase = PhaseState.GAS,
-        miscibility = MiscibilityGroup.NONE,
-        density = 0.0007f,
-        viscosity = 1,
-        specificHeat = 1.60f,
-        thermalConductivity = 0.14f,
-        defaultTempC = 220f,
-        flashPointC = 45f,
-        autoIgnitionC = 240f,
+        displayName = "Molten Metal",
+        formula = "M(l)",
+        category = MaterialCategory.ELEMENTS,
+        phase = PhaseState.LIQUID,
+        miscibility = MiscibilityGroup.METAL,
+        density = 7.80f,
+        viscosity = 3,
+        specificHeat = 0.45f,
+        thermalConductivity = 0.78f,
+        defaultTempC = 1400f,
+        flashPointC = null,
+        autoIgnitionC = null,
         boilingPointC = null,
         freezingPointC = null,
-        combustionTempC = 1050f,
+        combustionTempC = 1400f,
         burnRatePerTick = 0f,
         flameColorStyle = 0,
         producesSmoke = false,
         isRocketPropellant = false,
         isOxidizer = false,
-        baseColor = 0xFF64748B.toInt(),
-        accentColor = 0xFF94A3B8.toInt(),
-        description = "Heated hydrocarbon/fuel vapor that rises as buoyant gas, swirls cleanly, and condenses back into its original liquid when cooled."
+        baseColor = 0xFFF97316.toInt(),
+        accentColor = 0xFFFEF08A.toInt(),
+        description = "Liquid molten metal preserving its exact source element or alloy; solidifies back into the original metal upon cooling."
     );
 
     val isCustomSlot: Boolean get() = CustomFuelRegistry.isCustomId(id)
@@ -2237,7 +2237,7 @@ enum class MaterialType(
         }
 
         val paletteMaterials: List<MaterialType> = entries.filter {
-            it != EMPTY && it != STEAM && it != SMOKE && it != ROCKET_PLUME && it != CRYO_MIST && it != MOLTEN_TIN && it != TAP && it != OIL_VAPOR
+            it != EMPTY && it != STEAM && it != SMOKE && it != ROCKET_PLUME && it != CRYO_MIST && it != MOLTEN_TIN && it != TAP && it != MOLTEN_METAL
         }
 
         val pourableFluids: List<MaterialType> = entries.filter {

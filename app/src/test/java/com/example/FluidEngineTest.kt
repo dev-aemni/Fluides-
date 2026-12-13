@@ -1155,67 +1155,126 @@ class FluidEngineTest {
     }
 
     @Test
-    fun thickOilVaporRisesOppositeRotatedGravityAndCondensesBackToParentOil() {
-        val engine = FluidEngine(width = 20, height = 24)
-        engine.ambientTempC = 22f
-        // Boil Crude Oil inside a chamber to verify Oil Vapor forms carrying Crude Oil as parent
-        for (x in 6..12) {
-            val idx = 18 * 20 + x
-            engine.types[idx] = MaterialType.CRUDE_OIL.id
-            engine.temps[idx] = MaterialType.CRUDE_OIL.boilingPointC!! + 16f
-            engine.life[idx] = 100
-        }
-        repeat(10) { engine.step() }
-
-        val vaporCells = (0 until engine.size).filter { engine.types[it] == MaterialType.OIL_VAPOR.id }
-        assertTrue(
-            "Superheated Crude Oil should vaporize into OIL_VAPOR (vapor=${vaporCells.size})",
-            vaporCells.isNotEmpty()
+    fun metalsAndWallsMeltAndSolidifyBackIntoExactOriginalMaterialNeverBasalt() {
+        val pairs = listOf(
+            MaterialType.STEEL to 1450f,
+            MaterialType.COPPER_WALL to 1140f,
+            MaterialType.LEAD to 360f,
+            MaterialType.URANIUM to 1190f,
+            MaterialType.BRICK to 1580f,
+            MaterialType.CONCRETE to 1700f,
+            MaterialType.GLASS to 1900f
         )
+        for ((mat, hotTemp) in pairs) {
+            val engine = FluidEngine(width = 16, height = 16)
+            engine.ambientTempC = hotTemp
+            engine.temps.fill(hotTemp)
+            // Bedrock floor using Indestructible so molten liquid doesn't fall out or turn to basalt
+            for (x in 4..11) {
+                engine.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+                engine.temps[12 * 16 + x] = hotTemp
+            }
+            val targetIdx = 11 * 16 + 8
+            engine.types[targetIdx] = mat.id
+            engine.temps[targetIdx] = hotTemp
+            engine.life[targetIdx] = 100
 
-        // Cool all vapor cells and verify they condense directly back into Crude Oil (not random liquid or stuck gas)
-        val condEngine = FluidEngine(width = 16, height = 16)
-        condEngine.ambientTempC = 10f
-        for (x in 5..9) {
-            val idx = 10 * 16 + x
-            condEngine.types[idx] = MaterialType.OIL_VAPOR.id
-            condEngine.temps[idx] = 40f // below Crude Oil boilingPointC (210C)
-            condEngine.life[idx] = MaterialType.CRUDE_OIL.id
-        }
-        repeat(20) { condEngine.step() }
-        assertTrue(
-            "Cooled OIL_VAPOR must condense back into parent CRUDE_OIL",
-            countMaterial(condEngine, MaterialType.CRUDE_OIL) >= 1
-        )
+            repeat(3) { engine.step() }
 
-        // Verify hot OIL_VAPOR moves opposite rotated gravity (gravityX = 1f -> buoyant gas drifts toward left side x < 8)
-        val tiltEngine = FluidEngine(width = 18, height = 18)
-        tiltEngine.ambientTempC = 320f // keep above boiling so it stays vapor
-        tiltEngine.gravityX = 1.0f
-        tiltEngine.gravityY = 0.0f
-        for (y in 7..10) {
-            val idx = y * 18 + 11
-            tiltEngine.types[idx] = MaterialType.OIL_VAPOR.id
-            tiltEngine.temps[idx] = 350f
-            tiltEngine.life[idx] = MaterialType.BUNKER_OIL.id
-        }
-        repeat(16) { tiltEngine.step() }
-        var avgX = 0f
-        var count = 0
-        for (y in 0 until 18) {
-            for (x in 0 until 18) {
-                if (tiltEngine.types[y * 18 + x] == MaterialType.OIL_VAPOR.id) {
-                    avgX += x
-                    count++
+            val moltenCount = countMaterial(engine, MaterialType.MOLTEN_METAL) + countMaterial(engine, MaterialType.LAVA)
+            assertTrue("${mat.displayName} above ${hotTemp}°C must melt cleanly (molten=$moltenCount)", moltenCount >= 1)
+
+            // Verify Probe identifies exact molten parent material
+            val moltenCellIdx = (0 until engine.size).first {
+                engine.types[it] == MaterialType.MOLTEN_METAL.id || engine.types[it] == MaterialType.LAVA.id
+            }
+            val probe = engine.sampleAt(moltenCellIdx % 16, moltenCellIdx / 16)
+            assertTrue(
+                "Probe on melted ${mat.displayName} must report parent material (${probe?.moltenParentMaterial})",
+                probe?.moltenParentMaterial == mat
+            )
+
+            // Now cool chamber and molten metal/lava to 22°C and verify exact parent solidification (zero Basalt!)
+            engine.ambientTempC = 22f
+            for (i in 0 until engine.size) {
+                if (engine.types[i] == MaterialType.MOLTEN_METAL.id || engine.types[i] == MaterialType.LAVA.id || engine.types[i] == MaterialType.INDESTRUCTIBLE.id) {
+                    engine.temps[i] = 22f
                 }
             }
+            repeat(3) { engine.step() }
+
+            assertTrue(
+                "Melted ${mat.displayName} must solidify back into ${mat.displayName} (count=${countMaterial(engine, mat)})",
+                countMaterial(engine, mat) >= 1
+            )
+            assertTrue(
+                "Melted ${mat.displayName} must NEVER turn into Basalt upon cooling (basalt=${countMaterial(engine, MaterialType.BASALT)})",
+                countMaterial(engine, MaterialType.BASALT) == 0
+            )
         }
-        if (count > 0) {
-            avgX /= count
-            assertTrue("Hot vapor under +X gravity must rise toward left side (avgX=$avgX)", avgX < 10f)
+    }
+
+    @Test
+    fun oilsBurnCleanlyAndSlowlyWithZeroGasOrSmokeWhileCryoAndWaterStillEmitGas() {
+        val oils = listOf(
+            MaterialType.PETROL,
+            MaterialType.KEROSENE,
+            MaterialType.DIESEL,
+            MaterialType.CRUDE_OIL,
+            MaterialType.BUNKER_OIL
+        )
+        for (oil in oils) {
+            val engine = FluidEngine(width = 18, height = 22)
+            for (y in 12..19) {
+                engine.types[y * 18 + 5] = MaterialType.INDESTRUCTIBLE.id
+                engine.types[y * 18 + 12] = MaterialType.INDESTRUCTIBLE.id
+            }
+            for (x in 5..12) engine.types[19 * 18 + x] = MaterialType.INDESTRUCTIBLE.id
+
+            var initialCount = 0
+            for (y in 15..18) {
+                for (x in 6..11) {
+                    val idx = y * 18 + x
+                    engine.types[idx] = oil.id
+                    engine.temps[idx] = 22f
+                    engine.life[idx] = 100
+                    initialCount++
+                }
+            }
+            // Ignite top surface with open Flame
+            engine.paintDisc(8, 14, radius = 1, material = MaterialType.FIRE)
+            engine.paintDisc(10, 14, radius = 1, material = MaterialType.FIRE)
+
+            var smokeSeen = 0
+            repeat(45) {
+                engine.step()
+                smokeSeen += countMaterial(engine, MaterialType.SMOKE)
+            }
+
+            val remaining = countMaterial(engine, oil)
+            assertTrue(
+                "${oil.displayName} must burn slowly without flash-vanishing ($remaining / $initialCount left)",
+                remaining >= initialCount - 3
+            )
+            assertTrue(
+                "${oil.displayName} must NOT generate oil smoke/gas buildup when burning (smokeSeen=$smokeSeen)",
+                smokeSeen == 0
+            )
         }
 
-        // Verify smoke reaching open ceiling vents off rather than piling permanently
+        // Verify Liquid Oxygen & Water still produce Cryo Mist & Steam normally
+        val cryoEngine = FluidEngine(width = 16, height = 16)
+        cryoEngine.types[10 * 16 + 8] = MaterialType.LOX.id
+        cryoEngine.temps[10 * 16 + 8] = -150f
+        cryoEngine.types[11 * 16 + 8] = MaterialType.INDESTRUCTIBLE.id
+        var cryoMistCount = 0
+        repeat(60) {
+            cryoEngine.step()
+            cryoMistCount += countMaterial(cryoEngine, MaterialType.CRYO_MIST)
+        }
+        assertTrue("Warmed LOX should still emit Cryo Mist", cryoMistCount > 0)
+
+        // Verify smoke from pyrotechnics reaching open ceiling vents off cleanly
         val ventEngine = FluidEngine(width = 16, height = 16)
         for (x in 4..11) {
             ventEngine.types[0 * 16 + x] = MaterialType.SMOKE.id
@@ -1228,6 +1287,7 @@ class FluidEngineTest {
             countMaterial(ventEngine, MaterialType.SMOKE) < 8
         )
     }
+
 
     @Test
     fun unlimitedCustomFluidsSupportDynamicSlotsFlameabilityRoundTripAndEnginePaint() {

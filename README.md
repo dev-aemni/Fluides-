@@ -65,14 +65,13 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
    - `AQUEOUS` liquids blend together slowly.
    - `AMPHIPHILIC` fuels (*Methanol*, *Ethanol*, and certain Custom Blends) mix with **both** hydrocarbons and water.
    - Immiscible liquids separate cleanly by density.
-5. **Phase Changes, Oil Vapor Condensation & Extreme Heat**:
+5. **Phase Changes, Parent-Preserving Melting & Extreme Heat**:
    - `Water` freezes to `Ice` (`≤ 0°C`) and boils to `Steam` (`≥ 100°C`); `Steam` cools back into falling `Water` (`≤ 96°C`).
-   - Heated or boiling hydrocarbons (`Crude Oil`, `Diesel`, `Bunker Heavy Oil`, `Kerosene`, `Petrol`, custom oils, etc.) vaporize cleanly into buoyant `Oil Vapor` carrying their exact source oil identity and condense back into the original liquid oil when cooled or tilted into cold zones.
-   - Buoyant gases (`Steam`, `Soot / Smoke`, `Oil Vapor`, `Cryo Vapor`, `Flame`) swirl naturally opposite the active 2D tilt-gravity vector and vent cleanly across open chamber borders instead of clumping on ceilings.
-   - `Tin Powder` (`Sn`) melts into liquid `Molten Tin` at `232°C` and solidifies back into `Tin Powder` below `228°C`.
-   - `Lava` solidifies into `Basalt Wall` (`≤ 650°C`); `Basalt Wall` melts into `Lava` (`≥ 1,280°C`).
-   - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`); `Lab Glass` melts into `Lava` (`≥ 1,850°C`).
-   - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor`, `Copper Pipe Wall`, `Brick Wall`, and `Basalt Wall` into `Lava` above `1,220°C`.
+   - `Liquid Nitrogen`, `Liquid Oxygen`, and `Superfluid Helium` emit chilling `Cryo Vapor` mist when warmed.
+   - Buoyant gases (`Steam`, `Soot / Smoke`, `Cryo Vapor`, `Flame`) swirl naturally opposite the active 2D tilt-gravity vector and vent cleanly across open chamber borders instead of clumping on ceilings.
+   - **Parent-Preserving Melting & Solidification**: Every metal and solid melts into its matching liquid (`Molten Metal`, `Molten Tin`, or `Lava`) preserving its exact source identity and solidifies back into that **exact same material** upon cooling — `Tin Powder` (`232°C`/`228°C`), `Sodium` (`98°C`/`92°C`), `Lithium` (`180°C`/`172°C`), `Lead Shield` (`328°C`/`320°C`), `Plutonium-239` (`640°C`/`628°C`), `Magnesium Grain` (`650°C`/`638°C`), `Aluminum Dust` (`660°C`/`648°C`), `Radium-226` (`700°C`/`688°C`), `Copper Pipe Wall` (`1,085°C`/`1,065°C`), `Uranium-235` (`1,132°C`/`1,115°C`), `Steel Conductor` (`1,370°C`/`1,345°C`), `Brick Wall` (`1,520°C`/`900°C`), `Solid Concrete` (`1,650°C`/`950°C`), `Obsidian` (`1,650°C`/`950°C`), `Lab Glass` (`1,850°C`/`1,100°C`), `Thermal Ceramic` (`2,500°C`/`1,450°C`), and `Basalt Wall` (`1,280°C`/`650°C`). Melted radioactive metals keep generating fission heat and sparks while molten.
+   - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`).
+   - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor`, `Copper Pipe Wall`, `Lead Shield`, `Brick Wall`, `Solid Concrete`, and `Basalt Wall` into their exact molten liquid above `1,220°C`.
 6. **Chemical, Nuclear & Pyrotechnic Rules**:
    - **Nuclear Fission & Lead Shielding**: Clustering `Uranium-235` (`2+` neighbors) or `Plutonium-239` triggers self-sustaining fission heat (`2,200–2,850°C`) and emits ionizing radiation sparks that boil nearby `Water`. Surrounding cores with `Lead Shield` (`Pb`) absorbs radiation sparks and damps runaway fission heat.
    - **Alkali Metals + Water**: Dropping `Sodium` or `Lithium` onto `Water`, `Ice`, or acids triggers rapid exothermic reactions—`Sodium` pops with a shockwave & golden sparks, while `Lithium` fizzes crimson-magenta flames.
@@ -82,17 +81,17 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
    - **H₂O₂ Decomposition**: `H₂O₂ Propellant` decomposes into hot `Steam` on `Steel Conductor` or heat (`≥ 140°C`).
    - **Wet Powder Safety**: Touching `Water` puts out open fire and keeps `Blast Powder`, `Flash Powder`, and `Sparkler Dust` completely inert while wet.
    - **Copper Colorant**: `Copper Salt` turns nearby `Flame`, `Spark Ember`, and `Sparkler Dust` fountains vivid emerald-cyan.
-   - **Top-Down Oil Burning**: Hydrocarbon pools burn at air-exposed surfaces unless mixed with an oxidiser.
+   - **Slow Top-Down Clean Oil Burning**: Hydrocarbon pools burn slowly, calmly, and strictly at air-exposed surfaces with clean flames (no oil gas or smoke buildup) unless mixed with an oxidiser.
 
 ---
 
 ## 4. Complete Material Catalog (72 Built-In Selectable Items + Unlimited Custom Fluids & 8 Automatic States)
 
 ### Category 1: Fuels & Oils (16)
-- **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns top-down with smoke.
+- **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns slowly top-down with clean orange-gold flame.
 - **Methanol** (`CH₃OH`) — `Flameability 18/25` — `ρ 0.79` • `AMPHIPHILIC` • Alcohol fuel; mixes with both water and oils, burns with a clean pale-blue flame.
-- **Crude Oil** (`CₙH₂ₙ₊₂`) — `Flameability 11/28` — `ρ 0.89` • `HYDROCARBON` • Heavy petroleum; slow top-down burn with thick soot.
-- **Petrol (Gasoline)** (`C₈H₁₈`) — `Flameability 21/20` — `ρ 0.74` • `HYDROCARBON` • Volatile light hydrocarbon; lights easily and swirls with oils.
+- **Crude Oil** (`CₙH₂ₙ₊₂`) — `Flameability 11/28` — `ρ 0.89` • `HYDROCARBON` • Heavy petroleum; mixes into lighter oils and burns slowly from top surface down.
+- **Petrol (Gasoline)** (`C₈H₁₈`) — `Flameability 21/20` — `ρ 0.74` • `HYDROCARBON` • Volatile light hydrocarbon; lights easily, swirls with oils, and burns steadily top-down.
 - **Diesel** (`C₁₄H₃₀`) — `Flameability 12/30` — `ρ 0.85` • `HYDROCARBON` • Dense fuel oil; requires slight preheating to ignite, then burns slowly.
 - **Hydrazine** (`N₂H₄`) — `Flameability 33/28` — `ρ 1.02` • `AQUEOUS` • Hypergolic spacecraft fuel; ignites spontaneously with `LOX`, `Nitric Acid`, or `H₂O₂`.
 - **Liquid Methane** (`LCH₄`) — `Flameability 27/07` — `ρ 0.42` • `CRYOGEN` • Cryogenic (`-162°C`) Methalox rocket fuel; floats above all oils with a clean blue flame.
@@ -182,9 +181,9 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 ### Automatic & Tool-Placed Simulation States (8 Non-Palette States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
 - **Steam** (`H₂O(g)`): Rising water vapor that condenses back into falling `Water` below `96°C`.
-- **Oil Vapor** (`Oil(g)`): Buoyant vaporized fuel/oil mist that rises opposite gravity, vents cleanly at open edges, and condenses back into its original liquid hydrocarbon when cooled.
+- **Molten Metal** (`M(l)`): Liquid molten metal (`Steel`, `Copper`, `Lead`, `Uranium`, `Plutonium`, `Radium`, `Aluminum`, `Magnesium`, `Sodium`, `Lithium`) preserving its exact source metal and cooling straight back into that original metal.
 - **Molten Tin** (`Sn(l)`): Liquid molten silver-pewter metal formed when `Tin Powder` is heated above `232°C`; solidifies back below `228°C`.
-- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from smoky hydrocarbons, smoke flares, and phosphorus that vents cleanly past open borders.
+- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from pyrotechnics, smoke flares, wood, and phosphorus that vents cleanly past open borders.
 - **Rocket Exhaust** (`Plasma Jet`): `2,200°C` propulsion plume from `Hydrox`, `Hydrazine`, and `LOX`.
 - **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `LN₂`, `LOX`, and `Superfluid Helium`.
 - **Fluid/Powder Tap** (`Tap`): Yellow valve block placed by the **Tap** tool that continuously emits its assigned fluid or powder.
