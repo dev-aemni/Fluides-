@@ -13,6 +13,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FluidesDatabase
 import com.example.data.GridCodec
+import com.example.data.LiveSessionSnapshot
+import com.example.data.LiveSessionStore
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.data.SimulationRepository
@@ -138,6 +140,12 @@ class FluidesViewModel(
     val uiState: StateFlow<FluidesUiState> = _uiState.asStateFlow()
     private var pourHideJob: Job? = null
     private var autoPourJob: Job? = null
+    private var autosaveJob: Job? = null
+    private val sessionFile = LiveSessionStore.sessionFile(application.filesDir)
+    private val sessionWriteLock = Any()
+    @Volatile
+    private var sessionRestored = false
+    private var lastPeriodicSaveAtMs = 0L
 
     private fun pxToMilliliters(px: Int): Int {
         if (px <= 0) return 0
@@ -153,20 +161,29 @@ class FluidesViewModel(
         CustomFuelRegistry.loadFromPrefs(application)
         BlockConfigRegistry.loadFromPrefs(application)
         PowderRecipeRegistry.loadFromPrefs(application)
+        val appPrefs = application.getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
+        val initialShowHome = if (sessionFile.exists()) {
+            appPrefs.getBoolean("last_show_home_menu", true)
+        } else {
+            true
+        }
         _uiState.update {
             it.copy(
+                showHomeMenu = initialShowHome,
                 customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
                 powderRecipes = PowderRecipeRegistry.allRecipes()
             )
         }
         registerGravitySensor()
         viewModelScope.launch {
-            val prefs = application.getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
+            val savedSession = withContext(Dispatchers.IO) {
+                LiveSessionStore.loadFromFile(sessionFile)
+            }
             val seededId = withContext(Dispatchers.IO) {
                 repository.ensureSeeded()
             }
             var currentPages = repository.allPages.first()
-            if (!prefs.getBoolean("default_blank_page_v1", false)) {
+            if (!appPrefs.getBoolean("default_blank_page_v1", false)) {
                 val hasBlank = currentPages.any {
                     it.name.equals("Blank Page", ignoreCase = true) ||
                         it.name.equals("Blank Chamber", ignoreCase = true) ||
@@ -182,27 +199,36 @@ class FluidesViewModel(
                     }
                     currentPages = repository.allPages.first()
                 }
-                prefs.edit().putBoolean("default_blank_page_v1", true).apply()
+                appPrefs.edit().putBoolean("default_blank_page_v1", true).apply()
             }
-            val initial = if (seededId > 0L) {
-                currentPages.firstOrNull { it.id == seededId } ?: currentPages.firstOrNull()
+
+            if (savedSession != null) {
+                restoreLiveSession(savedSession, currentPages, seededId)
+                sessionRestored = true
             } else {
-                currentPages.firstOrNull {
-                    it.name.equals("Blank Page", ignoreCase = true) || it.name.equals("Blank Chamber", ignoreCase = true)
-                } ?: currentPages.firstOrNull()
-            }
-            if (initial != null) {
-                loadPageIntoEngine(initial)
-            } else {
-                val createdId = withContext(Dispatchers.IO) {
-                    repository.createPage(
-                        name = "Blank Page",
-                        notes = "Empty 2D sandbox chamber ready for building.",
-                        scenario = PresetScenario.BLANK
-                    )
+                val initial = if (seededId > 0L) {
+                    currentPages.firstOrNull { it.id == seededId } ?: currentPages.firstOrNull()
+                } else {
+                    currentPages.firstOrNull {
+                        it.name.equals("Blank Page", ignoreCase = true) || it.name.equals("Blank Chamber", ignoreCase = true)
+                    } ?: currentPages.firstOrNull()
                 }
-                val created = withContext(Dispatchers.IO) { repository.getPage(createdId) }
-                if (created != null) loadPageIntoEngine(created)
+                if (initial != null) {
+                    loadPageIntoEngine(initial)
+                } else {
+                    val createdId = withContext(Dispatchers.IO) {
+                        repository.createPage(
+                            name = "Blank Page",
+                            notes = "Empty 2D sandbox chamber ready for building.",
+                            scenario = PresetScenario.BLANK
+                        )
+                    }
+                    val created = withContext(Dispatchers.IO) { repository.getPage(createdId) }
+                    if (created != null) loadPageIntoEngine(created)
+                }
+                _uiState.update { it.copy(showHomeMenu = true) }
+                sessionRestored = true
+                scheduleLiveSessionSave()
             }
             startSimulationLoop()
         }
@@ -241,8 +267,141 @@ class FluidesViewModel(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onCleared() {
+        persistLiveSessionSync()
         sensorManager?.unregisterListener(this)
         super.onCleared()
+    }
+
+    fun persistLiveSessionAsync() {
+        scheduleLiveSessionSave(debounceMs = 0L)
+    }
+
+    fun persistLiveSessionSync() {
+        if (!sessionRestored) return
+        val state = _uiState.value
+        val engineState = synchronized(engineLock) {
+            engine.captureFullState()
+        }
+        val snapshot = LiveSessionSnapshot(
+            activePageId = state.activePage?.id ?: -1L,
+            showHomeMenu = state.showHomeMenu,
+            selectedMaterialId = state.selectedMaterialId,
+            lastDispensableMaterialId = state.lastDispensableMaterialId,
+            toolModeName = state.toolMode.name,
+            brushLevel = state.brushLevel,
+            isRunning = state.isRunning,
+            speedMultiplier = state.speedMultiplier,
+            thermalVision = state.thermalVision,
+            tiltGravityEnabled = state.tiltGravityEnabled,
+            hasUnsavedChanges = state.hasUnsavedChanges,
+            probeGridX = state.probeSample?.gridX ?: -1,
+            probeGridY = state.probeSample?.gridY ?: -1,
+            engineState = engineState
+        )
+        getApplication<Application>()
+            .getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("last_show_home_menu", state.showHomeMenu)
+            .apply()
+        synchronized(sessionWriteLock) {
+            LiveSessionStore.saveToFile(sessionFile, snapshot)
+        }
+    }
+
+    private fun scheduleLiveSessionSave(debounceMs: Long = 0L) {
+        if (!sessionRestored) return
+        autosaveJob?.cancel()
+        autosaveJob = viewModelScope.launch(Dispatchers.IO) {
+            if (debounceMs > 0L) delay(debounceMs)
+            persistLiveSessionSync()
+        }
+    }
+
+    private suspend fun restoreLiveSession(
+        saved: LiveSessionSnapshot,
+        currentPages: List<SimulationPageEntity>,
+        seededId: Long
+    ) {
+        val fallbackPage = if (seededId > 0L) {
+            currentPages.firstOrNull { it.id == seededId } ?: currentPages.firstOrNull()
+        } else {
+            currentPages.firstOrNull {
+                it.name.equals("Blank Page", ignoreCase = true) || it.name.equals("Blank Chamber", ignoreCase = true)
+            } ?: currentPages.firstOrNull()
+        }
+        val matchedPage = currentPages.firstOrNull { it.id == saved.activePageId }
+            ?: fallbackPage
+            ?: run {
+                val createdId = withContext(Dispatchers.IO) {
+                    repository.createPage(
+                        name = "Blank Page",
+                        notes = "Empty 2D sandbox chamber ready for building.",
+                        scenario = PresetScenario.BLANK
+                    )
+                }
+                withContext(Dispatchers.IO) { repository.getPage(createdId) }
+            }
+
+        val stats = withContext(Dispatchers.Default) {
+            synchronized(engineLock) {
+                engine.restoreFullState(saved.engineState)
+                engine.renderPixels()
+                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                EngineStatsSnapshot(
+                    activeParticles = engine.activeParticleCount,
+                    liquidParticles = engine.liquidParticleCount,
+                    avgTempC = engine.averageTempC,
+                    maxTempC = engine.maxTempC
+                )
+            }
+        }
+        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+
+        val validSelectedId = if (
+            MaterialCatalog.enumOrNull(saved.selectedMaterialId) != null ||
+            CustomFuelRegistry.getSpec(saved.selectedMaterialId) != null
+        ) saved.selectedMaterialId else MaterialType.KEROSENE.id
+        val validDispensableId = if (
+            MaterialCatalog.enumOrNull(saved.lastDispensableMaterialId) != null ||
+            CustomFuelRegistry.getSpec(saved.lastDispensableMaterialId) != null
+        ) saved.lastDispensableMaterialId else MaterialType.WATER.id
+
+        val restoredTool = ToolMode.entries.firstOrNull { it.name == saved.toolModeName } ?: ToolMode.PEN
+        val restoredBrushLevel = BrushSizeScale.clampLevel(saved.brushLevel)
+        val restoredBrushRadiusCells = BrushSizeScale.radiusCellsForLevel(restoredBrushLevel)
+        val restoredProbe = if (restoredTool == ToolMode.PROBE && saved.probeGridX >= 0 && saved.probeGridY >= 0) {
+            synchronized(engineLock) { engine.sampleAt(saved.probeGridX, saved.probeGridY) }
+        } else {
+            null
+        }
+
+        _uiState.update {
+            it.copy(
+                activePage = matchedPage,
+                showHomeMenu = saved.showHomeMenu,
+                selectedMaterial = MaterialCatalog.enumOrNull(validSelectedId) ?: MaterialType.CUSTOM_FUEL_1,
+                selectedMaterialId = validSelectedId,
+                lastDispensableMaterial = MaterialCatalog.enumOrNull(validDispensableId) ?: MaterialType.CUSTOM_FUEL_1,
+                lastDispensableMaterialId = validDispensableId,
+                toolMode = restoredTool,
+                brushLevel = restoredBrushLevel,
+                brushRadiusCells = restoredBrushRadiusCells,
+                brushRadius = restoredBrushRadiusCells.roundToInt(),
+                isRunning = saved.isRunning,
+                speedMultiplier = saved.speedMultiplier.coerceIn(0.5f, 4.0f),
+                thermalVision = saved.thermalVision,
+                tiltGravityEnabled = saved.tiltGravityEnabled,
+                ambientTempC = saved.engineState.ambientTempC,
+                gravityScale = saved.engineState.gravityScale,
+                activeParticles = stats.activeParticles,
+                totalFluidMl = pxToMilliliters(stats.liquidParticles),
+                avgTempC = stats.avgTempC,
+                maxTempC = stats.maxTempC,
+                probeSample = restoredProbe,
+                hasUnsavedChanges = saved.hasUnsavedChanges,
+                frameTick = it.frameTick + 1L
+            )
+        }
     }
 
     private fun startSimulationLoop() {
@@ -291,6 +450,13 @@ class FluidesViewModel(
                             probeSample = currentProbe,
                             frameTick = it.frameTick + 1L
                         )
+                    }
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastPeriodicSaveAtMs >= 1500L && autosaveJob?.isActive != true) {
+                        lastPeriodicSaveAtMs = nowMs
+                        autosaveJob = viewModelScope.launch(Dispatchers.IO) {
+                            persistLiveSessionSync()
+                        }
                     }
                     val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
                     delay((targetFrameMs - elapsedMs).coerceAtLeast(2L))
@@ -352,6 +518,7 @@ class FluidesViewModel(
                     hasUnsavedChanges = true
                 )
             }
+            scheduleLiveSessionSave(debounceMs = 150L)
         }
     }
 
@@ -414,6 +581,7 @@ class FluidesViewModel(
                         frameTick = if (!state.isRunning) it.frameTick + 1L else it.frameTick
                     )
                 }
+                scheduleLiveSessionSave(debounceMs = 200L)
             }
             ToolMode.TAP -> {
                 val selectedPhase = MaterialCatalog.phase(activeMatId)
@@ -445,16 +613,19 @@ class FluidesViewModel(
                         frameTick = if (!state.isRunning) it.frameTick + 1L else it.frameTick
                     )
                 }
+                scheduleLiveSessionSave(debounceMs = 200L)
             }
             ToolMode.PROBE -> {
                 val sample = synchronized(engineLock) { engine.sampleAt(toX, toY) }
                 _uiState.update { it.copy(probeSample = sample) }
+                scheduleLiveSessionSave(debounceMs = 150L)
             }
         }
     }
 
     fun dismissProbe() {
         _uiState.update { it.copy(probeSample = null) }
+        scheduleLiveSessionSave()
     }
 
     fun selectMaterial(material: MaterialType, closeSheet: Boolean = false) {
@@ -479,6 +650,7 @@ class FluidesViewModel(
                 showMaterialSheet = if (closeSheet) false else it.showMaterialSheet
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun setToolMode(mode: ToolMode) {
@@ -500,6 +672,7 @@ class FluidesViewModel(
                 probeSample = if (mode != ToolMode.PROBE) null else it.probeSample
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun setBrushLevel(level: Int) {
@@ -512,6 +685,7 @@ class FluidesViewModel(
                 brushRadius = radiusCells.roundToInt()
             )
         }
+        scheduleLiveSessionSave(debounceMs = 200L)
     }
 
     fun setBrushRadius(radius: Int) {
@@ -525,16 +699,19 @@ class FluidesViewModel(
 
     fun togglePlayPause() {
         _uiState.update { it.copy(isRunning = !it.isRunning) }
+        scheduleLiveSessionSave()
     }
 
     fun toggleSpeedQuick() {
         val current = _uiState.value.speedMultiplier
         val next = if (current == 1.0f) 2.0f else 1.0f
         _uiState.update { it.copy(speedMultiplier = next) }
+        scheduleLiveSessionSave()
     }
 
     fun setSpeedMultiplier(speed: Float) {
         _uiState.update { it.copy(speedMultiplier = speed.coerceIn(0.5f, 4.0f)) }
+        scheduleLiveSessionSave()
     }
 
     fun toggleThermalVision() {
@@ -555,6 +732,7 @@ class FluidesViewModel(
                 frameTick = it.frameTick + 1L
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun toggleTiltGravity() {
@@ -571,6 +749,7 @@ class FluidesViewModel(
                 statusBanner = if (next) "Tilt gravity ON — rotate phone to slosh fluids" else "Tilt gravity OFF"
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun setGravityScale(scale: Float) {
@@ -588,6 +767,7 @@ class FluidesViewModel(
                 hasUnsavedChanges = true
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun requestClearPage() {
@@ -625,6 +805,7 @@ class FluidesViewModel(
                 statusBanner = "Canvas cleared (tap Save to overwrite blueprint)"
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun setSaveAsDialogVisible(visible: Boolean) {
@@ -648,6 +829,7 @@ class FluidesViewModel(
                     statusBanner = if (showToast) "Saved \"${(refreshed ?: snapshot).name}\"" else it.statusBanner
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -686,6 +868,7 @@ class FluidesViewModel(
                     statusBanner = "Saved new blueprint \"${created?.name ?: name}\""
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -819,6 +1002,7 @@ class FluidesViewModel(
 
     fun startFromHome() {
         _uiState.update { it.copy(showHomeMenu = false) }
+        scheduleLiveSessionSave()
     }
 
     fun openProjectFromHome(page: SimulationPageEntity) {
@@ -831,6 +1015,7 @@ class FluidesViewModel(
                     showPagesSheet = false
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -848,6 +1033,7 @@ class FluidesViewModel(
                 showExploderConfigDialog = false
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun notifyHelpContextCopied() {
@@ -910,6 +1096,7 @@ class FluidesViewModel(
                         statusBanner = "Imported \"${savedPage.name}\""
                     )
                 }
+                scheduleLiveSessionSave()
             } else {
                 _uiState.update {
                     it.copy(
@@ -946,6 +1133,7 @@ class FluidesViewModel(
                 statusBanner = "Custom fluid \"${savedSpec.name}\" saved & equipped"
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun deleteCustomFuel(slotId: Byte) {
@@ -1012,6 +1200,7 @@ class FluidesViewModel(
                 statusBanner = "Auto-Dispenser stopped"
             )
         }
+        scheduleLiveSessionSave()
     }
 
     fun startAutoPowderMix(recipe: PowderRecipe, totalGrains: Int, autoCraftOnMix: Boolean) {
@@ -1138,6 +1327,7 @@ class FluidesViewModel(
                     }
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -1225,6 +1415,7 @@ class FluidesViewModel(
                     statusBanner = "Auto-poured ${formatFluidVolume(totalBatchMl)} ($totalCells px)"
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -1238,6 +1429,7 @@ class FluidesViewModel(
                     statusBanner = "Loaded \"${fresh.name}\""
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -1270,6 +1462,7 @@ class FluidesViewModel(
                     statusBanner = "Created \"${created?.name ?: name}\""
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -1314,6 +1507,7 @@ class FluidesViewModel(
                     )
                 }
             }
+            scheduleLiveSessionSave()
         }
     }
 
@@ -1346,6 +1540,7 @@ class FluidesViewModel(
                     statusBanner = "Deleted \"${target.name}\""
                 )
             }
+            scheduleLiveSessionSave()
         }
     }
 

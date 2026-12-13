@@ -20,6 +20,29 @@ data class ProbeSample(
     val moltenParentMaterialId: Byte? = moltenParentMaterial?.id
 )
 
+class FullEngineState(
+    val width: Int,
+    val height: Int,
+    val ambientTempC: Float,
+    val gravityScale: Float,
+    val gravityX: Float,
+    val gravityY: Float,
+    val thermalVision: Boolean,
+    val autoCraftEnabled: Boolean,
+    val tickCounter: Int,
+    val types: ByteArray,
+    val temps: FloatArray,
+    val life: ByteArray,
+    val vx: FloatArray,
+    val vy: FloatArray,
+    val fracX: FloatArray,
+    val fracY: FloatArray,
+    val burning: BooleanArray,
+    val flameStyle: ByteArray,
+    val fuelRemainder: FloatArray,
+    val noCraftMask: BooleanArray
+)
+
 /**
  * High-resolution 2D thermodynamic fluid, powder, & reactive combustion engine (162x264 grid, 324x528 crisp 2x render).
  * - Sub-pixel fractional velocity accumulators + axis-separated collision resolution (zero corner snagging)
@@ -113,6 +136,80 @@ class FluidEngine(
                 fuelRemainder[i] = if (savedRem > 0f) savedRem.coerceAtMost(100f) else 100f
             } else if (id == MaterialType.MOLTEN_METAL.id || id == MaterialType.LAVA.id) {
                 flameStyle[i] = life[i]
+            }
+        }
+        recomputeStats()
+    }
+
+    fun captureFullState(): FullEngineState = FullEngineState(
+        width = width,
+        height = height,
+        ambientTempC = ambientTempC,
+        gravityScale = gravityScale,
+        gravityX = gravityX,
+        gravityY = gravityY,
+        thermalVision = thermalVision,
+        autoCraftEnabled = autoCraftEnabled,
+        tickCounter = tickCounter,
+        types = types.copyOf(),
+        temps = temps.copyOf(),
+        life = life.copyOf(),
+        vx = vx.copyOf(),
+        vy = vy.copyOf(),
+        fracX = fracX.copyOf(),
+        fracY = fracY.copyOf(),
+        burning = burning.copyOf(),
+        flameStyle = flameStyle.copyOf(),
+        fuelRemainder = fuelRemainder.copyOf(),
+        noCraftMask = noCraftMask.copyOf()
+    )
+
+    fun restoreFullState(state: FullEngineState) {
+        clear()
+        ambientTempC = state.ambientTempC
+        gravityScale = state.gravityScale
+        gravityX = state.gravityX
+        gravityY = state.gravityY
+        thermalVision = state.thermalVision
+        autoCraftEnabled = state.autoCraftEnabled
+        tickCounter = state.tickCounter.coerceAtLeast(1)
+
+        if (state.width == width && state.height == height) {
+            val count = min(size, state.types.size)
+            System.arraycopy(state.types, 0, types, 0, count)
+            System.arraycopy(state.temps, 0, temps, 0, count)
+            System.arraycopy(state.life, 0, life, 0, count)
+            System.arraycopy(state.vx, 0, vx, 0, count)
+            System.arraycopy(state.vy, 0, vy, 0, count)
+            System.arraycopy(state.fracX, 0, fracX, 0, count)
+            System.arraycopy(state.fracY, 0, fracY, 0, count)
+            System.arraycopy(state.burning, 0, burning, 0, count)
+            System.arraycopy(state.flameStyle, 0, flameStyle, 0, count)
+            System.arraycopy(state.fuelRemainder, 0, fuelRemainder, 0, count)
+            System.arraycopy(state.noCraftMask, 0, noCraftMask, 0, count)
+        } else {
+            val srcW = state.width.coerceAtLeast(1)
+            val srcH = state.height.coerceAtLeast(1)
+            for (dy in 0 until height) {
+                val sy = (dy * srcH) / height
+                for (dx in 0 until width) {
+                    val sx = (dx * srcW) / width
+                    val sIdx = sy * srcW + sx
+                    val dIdx = dy * width + dx
+                    if (sIdx < state.types.size) {
+                        types[dIdx] = state.types[sIdx]
+                        temps[dIdx] = state.temps[sIdx]
+                        life[dIdx] = state.life[sIdx]
+                        vx[dIdx] = state.vx[sIdx]
+                        vy[dIdx] = state.vy[sIdx]
+                        fracX[dIdx] = state.fracX[sIdx]
+                        fracY[dIdx] = state.fracY[sIdx]
+                        burning[dIdx] = state.burning[sIdx]
+                        flameStyle[dIdx] = state.flameStyle[sIdx]
+                        fuelRemainder[dIdx] = state.fuelRemainder[sIdx]
+                        noCraftMask[dIdx] = state.noCraftMask[sIdx]
+                    }
+                }
             }
         }
         recomputeStats()

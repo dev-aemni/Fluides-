@@ -1348,6 +1348,91 @@ class FluidEngineTest {
         assertTrue(custom.customIngredientGrains == listOf(80, 45, 25))
         assertTrue(custom.ingredients.sumOf { it.ratioPercent } == 100)
     }
+
+    @Test
+    fun liveSessionRoundTripPreservesExactEnginePhysicsBurningMoltenParentsTapsAndWorkspaceState() {
+        val engine = FluidEngine(width = 24, height = 24)
+        engine.ambientTempC = -15f
+        engine.gravityScale = 0.35f
+        engine.gravityX = -0.42f
+        engine.gravityY = 0.91f
+        engine.thermalVision = true
+        engine.autoCraftEnabled = false
+
+        // Paint mixed walls, Water Tap, molten Steel, burning Kerosene, and velocity droplets
+        engine.paintDisc(12, 20, radiusCells = 2f, material = MaterialType.BRICK)
+        engine.paintTapDisc(6, 5, radiusCells = 0f, dispenseMaterialId = MaterialType.WATER.id)
+        engine.paintDisc(10, 12, radiusCells = 1f, material = MaterialType.KEROSENE)
+        engine.paintDisc(10, 10, radiusCells = 0f, material = MaterialType.FIRE)
+        val steelIdx = 15 * 24 + 12
+        engine.types[steelIdx] = MaterialType.MOLTEN_METAL.id
+        engine.temps[steelIdx] = 1425.75f
+        engine.life[steelIdx] = MaterialType.STEEL.id
+        engine.flameStyle[steelIdx] = MaterialType.STEEL.id
+        engine.vx[steelIdx] = 0.33f
+        engine.vy[steelIdx] = -0.17f
+
+        val burningIdx = 12 * 24 + 10
+        engine.burning[burningIdx] = true
+        engine.temps[burningIdx] = 412.5f
+
+        repeat(4) { engine.step() }
+
+        val originalState = engine.captureFullState()
+        val snapshot = com.example.data.LiveSessionSnapshot(
+            activePageId = 42L,
+            showHomeMenu = false,
+            selectedMaterialId = MaterialType.KEROSENE.id,
+            lastDispensableMaterialId = MaterialType.WATER.id,
+            toolModeName = "TAP",
+            brushLevel = 27,
+            isRunning = false,
+            speedMultiplier = 2.0f,
+            thermalVision = true,
+            tiltGravityEnabled = false,
+            hasUnsavedChanges = true,
+            probeGridX = 12,
+            probeGridY = 15,
+            engineState = originalState
+        )
+
+        val tempFile = java.nio.file.Files.createTempFile("fluides_session_test", ".bin").toFile()
+        try {
+            assertTrue(com.example.data.LiveSessionStore.saveToFile(tempFile, snapshot))
+            val loaded = com.example.data.LiveSessionStore.loadFromFile(tempFile)
+            assertTrue("Loaded live session must not be null", loaded != null)
+            loaded!!
+
+            assertTrue(loaded.activePageId == 42L)
+            assertTrue(!loaded.showHomeMenu)
+            assertTrue(loaded.selectedMaterialId == MaterialType.KEROSENE.id)
+            assertTrue(loaded.lastDispensableMaterialId == MaterialType.WATER.id)
+            assertTrue(loaded.toolModeName == "TAP")
+            assertTrue(loaded.brushLevel == 27)
+            assertTrue(!loaded.isRunning)
+            assertTrue(loaded.speedMultiplier == 2.0f)
+            assertTrue(loaded.thermalVision)
+            assertTrue(!loaded.tiltGravityEnabled)
+            assertTrue(loaded.hasUnsavedChanges)
+            assertTrue(loaded.probeGridX == 12 && loaded.probeGridY == 15)
+
+            val restored = FluidEngine(width = 24, height = 24)
+            restored.restoreFullState(loaded.engineState)
+            assertTrue(restored.ambientTempC == engine.ambientTempC)
+            assertTrue(restored.gravityScale == engine.gravityScale)
+            assertTrue(restored.gravityX == engine.gravityX && restored.gravityY == engine.gravityY)
+            assertTrue(restored.thermalVision == engine.thermalVision)
+            assertTrue(restored.autoCraftEnabled == engine.autoCraftEnabled)
+            assertTrue(restored.types.contentEquals(engine.types))
+            assertTrue(restored.temps.contentEquals(engine.temps))
+            assertTrue(restored.life.contentEquals(engine.life))
+            assertTrue(restored.burning.contentEquals(engine.burning))
+            assertTrue(restored.flameStyle.contentEquals(engine.flameStyle))
+            assertTrue(restored.vx.contentEquals(engine.vx))
+            assertTrue(restored.vy.contentEquals(engine.vy))
+            assertTrue(restored.sampleAt(6, 5)?.tapDispenseMaterial == MaterialType.WATER)
+        } finally {
+            tempFile.delete()
+        }
+    }
 }
-
-
