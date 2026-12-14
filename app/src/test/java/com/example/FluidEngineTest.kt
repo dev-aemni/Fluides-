@@ -1614,4 +1614,249 @@ class FluidEngineTest {
         val nonBlack = pixels!!.count { (it and 0x00FFFFFF) != 0 }
         assertTrue("Thumbnail pixels rendered via decodeTypesOnly should show visible materials (nonBlack=$nonBlack)", nonBlack > 20)
     }
+
+    @Test
+    fun waterDropsVerticallyAt90DegreesWithZeroLateralDrift() {
+        val engine = FluidEngine(width = 25, height = 48)
+        engine.paintDisc(12, 4, radius = 1, material = MaterialType.WATER)
+
+        repeat(16) { engine.step() }
+
+        var sumX = 0
+        var count = 0
+        for (y in 0 until engine.height) {
+            for (x in 0 until engine.width) {
+                if (engine.types[y * engine.width + x] == MaterialType.WATER.id) {
+                    sumX += x
+                    count++
+                }
+            }
+        }
+        assertTrue(count > 0)
+        val avgX = sumX.toFloat() / count
+        assertTrue(
+            "Straight vertical water drop should stay centered at x=12 without sideways drift (avgX=$avgX)",
+            kotlin.math.abs(avgX - 12f) < 0.45f
+        )
+    }
+
+    @Test
+    fun lavaStaysLiquidOver10SecondsDarkensToMagmaThenFreezesToBasalt() {
+        val engine = FluidEngine(width = 16, height = 16)
+        engine.ambientTempC = 22f
+        for (y in 9..13) {
+            engine.types[y * 16 + 5] = MaterialType.INDESTRUCTIBLE.id
+            engine.types[y * 16 + 10] = MaterialType.INDESTRUCTIBLE.id
+        }
+        for (x in 5..10) engine.types[13 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+
+        for (y in 10..12) {
+            for (x in 6..9) {
+                val idx = y * 16 + x
+                engine.types[idx] = MaterialType.LAVA.id
+                engine.temps[idx] = 1150f
+            }
+        }
+
+        // At 50 TPS, 500 ticks == 10 seconds; lava pool should still be molten liquid (zero basalt)
+        repeat(500) { engine.step() }
+        val lavaAfter10s = countMaterial(engine, MaterialType.LAVA)
+        val basaltAfter10s = countMaterial(engine, MaterialType.BASALT)
+        assertTrue("Lava must stay liquid for at least 10 seconds at ambient room temp (lava=$lavaAfter10s)", lavaAfter10s >= 10)
+        assertTrue("Lava must not turn into Basalt within 10 seconds (basalt=$basaltAfter10s)", basaltAfter10s == 0)
+
+        // Check magma darkening between 650°C and 810°C
+        val hotVis = FluidEngine(width = 8, height = 8)
+        hotVis.types[4 * 8 + 4] = MaterialType.LAVA.id
+        hotVis.temps[4 * 8 + 4] = 1150f
+        hotVis.renderPixels()
+        val hotArgb = hotVis.getRenderedCellArgb(4, 4)
+
+        val magmaVis = FluidEngine(width = 8, height = 8)
+        magmaVis.types[4 * 8 + 4] = MaterialType.LAVA.id
+        magmaVis.temps[4 * 8 + 4] = 700f
+        magmaVis.renderPixels()
+        val magmaArgb = magmaVis.getRenderedCellArgb(4, 4)
+        val hotR = (hotArgb shr 16) and 0xFF
+        val magmaR = (magmaArgb shr 16) and 0xFF
+        assertTrue("Cooling magma (700°C) should render visibly darker than 1150°C lava ($magmaR vs $hotR)", magmaR < hotR)
+
+        // Cool below 650°C and verify solidification to BASALT
+        for (i in 0 until engine.size) {
+            if (engine.types[i] == MaterialType.LAVA.id) {
+                engine.temps[i] = 580f
+            }
+        }
+        repeat(4) { engine.step() }
+        assertTrue("Cooled magma below 650°C must solidify into Basalt", countMaterial(engine, MaterialType.BASALT) >= 10)
+    }
+
+    @Test
+    fun waterEmitsSubtleMistAndSolidSodiumBlastsViolentlyOnWaterAndVapor() {
+        val mistEngine = FluidEngine(width = 16, height = 16)
+        for (x in 2..13) mistEngine.types[14 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+        for (x in 3..12) {
+            mistEngine.types[13 * 16 + x] = MaterialType.WATER.id
+            mistEngine.temps[13 * 16 + x] = 22f
+        }
+        var mistSeen = 0
+        repeat(240) {
+            mistEngine.step()
+            for (i in 0 until mistEngine.size) {
+                if (mistEngine.types[i] == MaterialType.STEAM.id && mistEngine.flameStyle[i].toInt() == 9) {
+                    mistSeen++
+                }
+            }
+        }
+        assertTrue("Exposed water surface should emit subtle ambient vapor mist", mistSeen > 0)
+        assertTrue("Ambient mist should remain subtle without draining the water pool", countMaterial(mistEngine, MaterialType.WATER) >= 8)
+
+        // Solid Sodium touching ambient vapor mist triggers an immediate blast reaction
+        val vaporBlast = FluidEngine(width = 16, height = 16)
+        for (x in 4..11) vaporBlast.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+        vaporBlast.types[11 * 16 + 8] = MaterialType.SOLID_SODIUM.id
+        vaporBlast.temps[11 * 16 + 8] = 22f
+        vaporBlast.types[10 * 16 + 8] = MaterialType.STEAM.id
+        vaporBlast.flameStyle[10 * 16 + 8] = 9
+        vaporBlast.temps[10 * 16 + 8] = 104f
+        vaporBlast.life[10 * 16 + 8] = 10
+
+        var sawVaporBlast = false
+        repeat(8) {
+            vaporBlast.step()
+            if (countMaterial(vaporBlast, MaterialType.FIRE) > 0 || countMaterial(vaporBlast, MaterialType.SPARK) > 0) {
+                sawVaporBlast = true
+            }
+        }
+        assertTrue("Solid Sodium touching water vapor must blast rapidly", sawVaporBlast)
+        assertTrue("Violent blast must consume reacted Solid Sodium", countMaterial(vaporBlast, MaterialType.SOLID_SODIUM) == 0)
+    }
+
+    @Test
+    fun allSolidPaletteMaterialsExceptTorchAreInSolidsCategoryAndPlankBurnsBriskly() {
+        for (mat in MaterialType.paletteMaterials) {
+            if (mat.phase == com.example.simulation.PhaseState.SOLID && mat != MaterialType.TORCH) {
+                assertTrue(
+                    "Solid material ${mat.displayName} must belong to MaterialCategory.SOLIDS (was ${mat.category})",
+                    mat.category == com.example.simulation.MaterialCategory.SOLIDS
+                )
+            }
+        }
+
+        val plankEngine = FluidEngine(width = 16, height = 16)
+        for (x in 5..10) {
+            plankEngine.types[10 * 16 + x] = MaterialType.PLANK.id
+            plankEngine.temps[10 * 16 + x] = 360f
+            plankEngine.life[10 * 16 + x] = 100
+        }
+        plankEngine.paintDisc(7, 9, radius = 1, material = MaterialType.FIRE)
+        repeat(450) { plankEngine.step() }
+        val remaining = countMaterial(plankEngine, MaterialType.PLANK)
+        assertTrue("Wood Plank must burn briskly within 450 ticks (remaining=$remaining)", remaining < 6)
+    }
+
+    @Test
+    fun newSolidsLiquidsPowdersAndRecipesBehaveCorrectly() {
+        // Gallium melts at 30C and freezes back below 28C
+        val gaEngine = FluidEngine(width = 12, height = 12)
+        gaEngine.ambientTempC = 36f
+        gaEngine.temps.fill(36f)
+        for (x in 3..8) {
+            gaEngine.types[9 * 12 + x] = MaterialType.INDESTRUCTIBLE.id
+            gaEngine.temps[9 * 12 + x] = 36f
+        }
+        gaEngine.types[8 * 12 + 6] = MaterialType.SOLID_GALLIUM.id
+        gaEngine.temps[8 * 12 + 6] = 36f
+        repeat(3) { gaEngine.step() }
+        assertTrue("Solid Gallium at 36C should melt into Liquid Gallium", countMaterial(gaEngine, MaterialType.LIQUID_GALLIUM) >= 1)
+
+        gaEngine.ambientTempC = 18f
+        for (i in 0 until gaEngine.size) gaEngine.temps[i] = 18f
+        repeat(3) { gaEngine.step() }
+        assertTrue("Liquid Gallium cooled to 18C should freeze back into Solid Gallium", countMaterial(gaEngine, MaterialType.SOLID_GALLIUM) >= 1)
+
+        // Dry Ice sublimates above -62C directly into Cryo Mist with zero Water
+        val dryIce = FluidEngine(width = 12, height = 12)
+        dryIce.ambientTempC = 22f
+        dryIce.types[8 * 12 + 6] = MaterialType.DRY_ICE.id
+        dryIce.temps[8 * 12 + 6] = 22f
+        var cryoSeen = 0
+        repeat(40) {
+            dryIce.step()
+            cryoSeen += countMaterial(dryIce, MaterialType.CRYO_MIST)
+        }
+        assertTrue("Dry Ice at room temp should sublimate into Cryo Mist", cryoSeen > 0)
+        assertTrue("Dry Ice sublimation must produce 0 Water", countMaterial(dryIce, MaterialType.WATER) == 0)
+
+        // Calcium Carbide touching Water flares immediately
+        val carbide = FluidEngine(width = 12, height = 12)
+        for (x in 3..8) carbide.types[9 * 12 + x] = MaterialType.INDESTRUCTIBLE.id
+        carbide.types[8 * 12 + 5] = MaterialType.CALCIUM_CARBIDE.id
+        carbide.types[8 * 12 + 6] = MaterialType.WATER.id
+        var carbideFlare = false
+        repeat(6) {
+            carbide.step()
+            if (countMaterial(carbide, MaterialType.FIRE) > 0 || countMaterial(carbide, MaterialType.SPARK) > 0) {
+                carbideFlare = true
+            }
+        }
+        assertTrue("Calcium Carbide contacting Water should emit acetylene flare", carbideFlare)
+
+        // Sulfuric Acid chars Plank while Solid Gold remains 100% immune
+        val acid = FluidEngine(width = 14, height = 14)
+        for (x in 4..9) acid.types[10 * 14 + x] = MaterialType.SOLID_GOLD.id
+        for (y in 8..9) {
+            acid.types[y * 14 + 4] = MaterialType.SOLID_GOLD.id
+            acid.types[y * 14 + 9] = MaterialType.SOLID_GOLD.id
+        }
+        for (x in 5..6) acid.types[9 * 14 + x] = MaterialType.SULFURIC_ACID.id
+        for (x in 7..8) acid.types[9 * 14 + x] = MaterialType.PLANK.id
+        var sawAcidSmoke = false
+        repeat(45) {
+            acid.step()
+            if (countMaterial(acid, MaterialType.SMOKE) > 0) sawAcidSmoke = true
+        }
+        assertTrue("Sulfuric Acid should char Wood Plank into smoke", sawAcidSmoke)
+        assertTrue("Solid Gold must remain 100% intact against Sulfuric Acid", countMaterial(acid, MaterialType.SOLID_GOLD) == 10)
+
+        // Recipes & Dragon Breath Dust natural crafting
+        assertTrue("Expected 11 built-in Auto-Mix recipes", com.example.simulation.PowderRecipeRegistry.recipes.size == 11)
+        for (r in com.example.simulation.PowderRecipeRegistry.recipes) {
+            assertTrue("Recipe ${r.id} ratios must sum to 100", r.ingredients.sumOf { it.ratioPercent } == 100)
+        }
+        val craft = FluidEngine(width = 12, height = 12)
+        for (x in 3..8) craft.types[10 * 12 + x] = MaterialType.INDESTRUCTIBLE.id
+        craft.types[9 * 12 + 5] = MaterialType.IRON_FILINGS.id
+        craft.types[9 * 12 + 6] = MaterialType.CHARCOAL_DUST.id
+        craft.types[9 * 12 + 7] = MaterialType.OXIDISER_SALT.id
+        repeat(20) { craft.step() }
+        assertTrue("Iron Filings + Charcoal + Oxidiser should craft Dragon Breath Dust", countMaterial(craft, MaterialType.DRAGON_BREATH_DUST) >= 1)
+    }
+
+    @Test
+    fun settledLargeWaterPoolStepsFastWithoutLag() {
+        val engine = FluidEngine()
+        // Build wide Indestructible basin holding ~6,000 settled water cells
+        for (y in 210..260) {
+            engine.types[y * engine.width + 10] = MaterialType.INDESTRUCTIBLE.id
+            engine.types[y * engine.width + 151] = MaterialType.INDESTRUCTIBLE.id
+        }
+        for (x in 10..151) engine.types[260 * engine.width + x] = MaterialType.INDESTRUCTIBLE.id
+        for (y in 217..259) {
+            for (x in 11..150) {
+                val idx = y * engine.width + x
+                engine.types[idx] = MaterialType.WATER.id
+                engine.temps[idx] = 22f
+            }
+        }
+        // Settle for 20 ticks, then benchmark 60 steps
+        repeat(20) { engine.step() }
+        val startNs = System.nanoTime()
+        repeat(60) {
+            engine.step()
+            engine.renderPixels()
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("60 steps + renders on a 6,000-cell settled Water pool must complete quickly (took ${elapsedMs}ms)", elapsedMs < 3500L)
+    }
 }

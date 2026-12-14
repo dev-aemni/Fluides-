@@ -576,7 +576,7 @@ fun CustomFuelDesignerSheet(
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "Unlimited custom fluids (${availableSpecs.size}/51 live) • pick a base oil & tune Flameability XX/YY.",
+                            text = "Unlimited custom fluids (${availableSpecs.size}/27 live) • pick a base oil & tune Flameability XX/YY.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

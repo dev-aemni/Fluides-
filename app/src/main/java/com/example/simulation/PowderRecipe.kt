@@ -93,6 +93,85 @@ object PowderRecipeRegistry {
                 PowderIngredient(MaterialType.CHARCOAL_DUST, 20, "4 parts"),
                 PowderIngredient(MaterialType.SAND, 10, "2 parts")
             )
+        ),
+        PowderRecipe(
+            id = "crimson_flare",
+            targetMaterial = MaterialType.CRIMSON_FLARE_DUST,
+            name = "Crimson Flare Dust",
+            formula = "Sr+Mg+Ox",
+            subtitle = "Vivid ruby-red flare mix combining Strontium Salt, Magnesium Grain & Oxidiser Salt.",
+            reactionTag = "Ruby Flare Plume",
+            ingredients = listOf(
+                PowderIngredient(MaterialType.STRONTIUM_SALT, 45, "9 parts"),
+                PowderIngredient(MaterialType.MAGNESIUM_GRAIN, 30, "6 parts"),
+                PowderIngredient(MaterialType.OXIDISER_SALT, 25, "5 parts")
+            )
+        ),
+        PowderRecipe(
+            id = "white_fountain",
+            targetMaterial = MaterialType.WHITE_FOUNTAIN_DUST,
+            name = "White Fountain Dust",
+            formula = "Ti+Al+Ox",
+            subtitle = "Dazzling silver-white fountain mix built from Titanium Powder, Aluminum Dust & Oxidiser.",
+            reactionTag = "White Spark Fountain",
+            ingredients = listOf(
+                PowderIngredient(MaterialType.TITANIUM_POWDER, 40, "8 parts"),
+                PowderIngredient(MaterialType.ALUMINUM_DUST, 30, "6 parts"),
+                PowderIngredient(MaterialType.OXIDISER_SALT, 30, "6 parts")
+            )
+        ),
+        PowderRecipe(
+            id = "dragon_breath",
+            targetMaterial = MaterialType.DRAGON_BREATH_DUST,
+            name = "Dragon Breath Dust",
+            formula = "Fe+C+Ox",
+            subtitle = "Branching golden-ember shower mix from Iron Filings, Charcoal Dust & Oxidiser Salt.",
+            reactionTag = "Golden Ember Shower",
+            ingredients = listOf(
+                PowderIngredient(MaterialType.IRON_FILINGS, 45, "9 parts"),
+                PowderIngredient(MaterialType.CHARCOAL_DUST, 30, "6 parts"),
+                PowderIngredient(MaterialType.OXIDISER_SALT, 25, "5 parts")
+            )
+        ),
+        PowderRecipe(
+            id = "titanium_thermite",
+            targetMaterial = MaterialType.THERMITE,
+            name = "Titanium Slag Thermite",
+            formula = "Fe₂O₃+Ti+Al",
+            subtitle = "Superheated Titanium + Aluminum Thermite emitting blinding white sparks & molten slag.",
+            reactionTag = "2,900°C White Slag",
+            ingredients = listOf(
+                PowderIngredient(MaterialType.IRON_OXIDE, 55, "11 parts"),
+                PowderIngredient(MaterialType.ALUMINUM_DUST, 25, "5 parts"),
+                PowderIngredient(MaterialType.TITANIUM_POWDER, 20, "4 parts")
+            )
+        ),
+        PowderRecipe(
+            id = "carbide_flare",
+            targetMaterial = MaterialType.CALCIUM_CARBIDE,
+            name = "Carbide Flash Mix",
+            formula = "CaC₂+Sr+C",
+            subtitle = "Hydro-reactive Calcium Carbide blend that bursts into bright flame jets on Water contact.",
+            reactionTag = "Water-Lit Flare",
+            ingredients = listOf(
+                PowderIngredient(MaterialType.CALCIUM_CARBIDE, 50, "10 parts"),
+                PowderIngredient(MaterialType.STRONTIUM_SALT, 25, "5 parts"),
+                PowderIngredient(MaterialType.CHARCOAL_DUST, 25, "5 parts")
+            )
+        ),
+        PowderRecipe(
+            id = "emerald_copper_star",
+            targetMaterial = MaterialType.SPARKLER_DUST,
+            name = "Emerald Copper Star",
+            formula = "Cu+Al+Mg+Ox",
+            subtitle = "Rich emerald-green copper sparkler blend crafted cleanly as grains tumble together.",
+            reactionTag = "Emerald Spark Fountain",
+            ingredients = listOf(
+                PowderIngredient(MaterialType.COPPER_SALT, 35, "7 parts"),
+                PowderIngredient(MaterialType.ALUMINUM_DUST, 25, "5 parts"),
+                PowderIngredient(MaterialType.MAGNESIUM_GRAIN, 20, "4 parts"),
+                PowderIngredient(MaterialType.OXIDISER_SALT, 20, "4 parts")
+            )
         )
     )
 

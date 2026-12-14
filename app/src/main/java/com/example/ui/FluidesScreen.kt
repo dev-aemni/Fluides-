@@ -818,14 +818,10 @@ private fun QuickMaterialStrip(
             MaterialType.URANIUM,
             MaterialType.PLUTONIUM,
             MaterialType.RADIUM,
-            MaterialType.SOLID_ALUMINUM,
-            MaterialType.SOLID_SODIUM,
-            MaterialType.SOLID_POTASSIUM,
             MaterialType.TIN,
             MaterialType.SODIUM,
             MaterialType.LITHIUM,
             MaterialType.PHOSPHORUS,
-            MaterialType.LEAD,
             // Base & Metal Powders
             MaterialType.SAND,
             MaterialType.ALUMINUM_DUST,
@@ -836,12 +832,19 @@ private fun QuickMaterialStrip(
             MaterialType.WOOD_DUST,
             MaterialType.COAL_DUST,
             MaterialType.ASH,
+            MaterialType.IRON_FILINGS,
+            MaterialType.TITANIUM_POWDER,
+            MaterialType.STRONTIUM_SALT,
             // Reactive & Craft Powders
             MaterialType.BLAST_POWDER,
             MaterialType.SPARKLER_DUST,
             MaterialType.THERMITE,
             MaterialType.FLASH_POWDER,
             MaterialType.SMOKE_FLARE,
+            MaterialType.CALCIUM_CARBIDE,
+            MaterialType.CRIMSON_FLARE_DUST,
+            MaterialType.WHITE_FOUNTAIN_DUST,
+            MaterialType.DRAGON_BREATH_DUST,
             // Oxidisers
             MaterialType.OXIDISER_SALT,
             MaterialType.IRON_OXIDE,
@@ -850,6 +853,7 @@ private fun QuickMaterialStrip(
             MaterialType.PEROXIDE,
             MaterialType.NITROMETHANE,
             MaterialType.NITRIC_ACID,
+            MaterialType.SULFURIC_ACID,
             // Fuels & Oils
             MaterialType.KEROSENE,
             MaterialType.METHANOL,
@@ -867,12 +871,17 @@ private fun QuickMaterialStrip(
             MaterialType.LIQUID_PROPANE,
             MaterialType.LIQUID_METHANE,
             MaterialType.BUNKER_OIL,
+            MaterialType.ACETONE,
+            MaterialType.MINERAL_OIL,
             // Coolants & Heavy Fluids
             MaterialType.WATER,
             MaterialType.LIQUID_NITROGEN,
             MaterialType.SUPERFLUID_HE,
             MaterialType.MERCURY,
-            MaterialType.GLYCERIN
+            MaterialType.GLYCERIN,
+            MaterialType.SILICONE_OIL,
+            MaterialType.LIQUID_GALLIUM,
+            MaterialType.HEAVY_BRINE
         ).map { it.id }
     }
     val staticSolids = remember {
@@ -889,7 +898,18 @@ private fun QuickMaterialStrip(
             MaterialType.CERAMIC,
             MaterialType.COPPER_WALL,
             MaterialType.OBSIDIAN,
-            MaterialType.ICE
+            MaterialType.ICE,
+            MaterialType.LEAD,
+            MaterialType.SOLID_ALUMINUM,
+            MaterialType.SOLID_SODIUM,
+            MaterialType.SOLID_POTASSIUM,
+            MaterialType.SOLID_COAL,
+            MaterialType.SOLID_TITANIUM,
+            MaterialType.SOLID_GOLD,
+            MaterialType.SOLID_GALLIUM,
+            MaterialType.DRY_ICE,
+            MaterialType.PARAFFIN_WAX,
+            MaterialType.VULCANIZED_RUBBER
         ).map { it.id }
     }
 
@@ -927,15 +947,23 @@ private fun QuickMaterialStrip(
             FilterChip(
                 selected = selectedCategory != null,
                 onClick = { showCategoryMenu = true },
-                label = { Text(activeLabel, maxLines = 1) },
+                label = {
+                    Text(
+                        text = activeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                },
                 trailingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.ArrowDropDown,
                         contentDescription = "Filter category",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 },
-                modifier = Modifier.testTag("quick_category_filter_button")
+                modifier = Modifier
+                    .height(30.dp)
+                    .testTag("quick_category_filter_button")
             )
             DropdownMenu(
                 expanded = showCategoryMenu,
@@ -959,7 +987,7 @@ private fun QuickMaterialStrip(
         }
 
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
             modifier = Modifier.weight(1f)
         ) {
@@ -995,37 +1023,44 @@ private fun QuickMaterialStrip(
                         Text(
                             text = labelText,
                             color = nameColor,
+                            style = MaterialTheme.typography.labelSmall,
                             maxLines = 1
                         )
                     },
                     leadingIcon = {
                         Box(
                             modifier = Modifier
-                                .size(12.dp)
+                                .size(10.dp)
                                 .clip(CircleShape)
                                 .background(swatchColor)
                                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         )
                     },
-                    modifier = Modifier.testTag(tag)
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag(tag)
                 )
             }
         }
 
         FilledTonalButton(
             onClick = onOpenAllMaterials,
-            contentPadding = PaddingValues(horizontal = 10.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier
-                .height(40.dp)
+                .height(30.dp)
                 .testTag("all_materials_button")
         ) {
             Icon(
                 imageVector = Icons.Rounded.Layers,
                 contentDescription = "All materials",
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(15.dp)
             )
             Spacer(Modifier.width(4.dp))
-            Text("All")
+            Text(
+                text = "All",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1073,22 +1108,22 @@ private fun NativeToolPanel(
                     },
                     icon = {},
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .height(34.dp)
                         .testTag(tag)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = if (isTap) "Continuous Tap" else null,
                             tint = if (isTap) tapYellow else androidx.compose.material3.LocalContentColor.current,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = mode.label,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -1099,7 +1134,7 @@ private fun NativeToolPanel(
 
         // Quick Material Shortcuts Row (Water, Brick Wall, Flame, Powder Mix + Contextual Solid Config)
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1112,10 +1147,10 @@ private fun NativeToolPanel(
                         Icon(
                             imageVector = Icons.Rounded.WaterDrop,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     },
-                    label = { Text("Water", maxLines = 1) },
+                    label = { Text("Water", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF0284C7),
                         selectedLabelColor = Color.White,
@@ -1123,7 +1158,9 @@ private fun NativeToolPanel(
                         labelColor = Color(0xFF38BDF8),
                         iconColor = Color(0xFF38BDF8)
                     ),
-                    modifier = Modifier.testTag("quick_water_shortcut_button")
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("quick_water_shortcut_button")
                 )
             }
             item(key = "shortcut_wall") {
@@ -1135,10 +1172,10 @@ private fun NativeToolPanel(
                         Icon(
                             imageVector = Icons.Rounded.GridView,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     },
-                    label = { Text("Wall", maxLines = 1) },
+                    label = { Text("Wall", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFB43D2C),
                         selectedLabelColor = Color.White,
@@ -1146,7 +1183,9 @@ private fun NativeToolPanel(
                         labelColor = Color(0xFFE29587),
                         iconColor = Color(0xFFE29587)
                     ),
-                    modifier = Modifier.testTag("quick_wall_shortcut_button")
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("quick_wall_shortcut_button")
                 )
             }
             item(key = "shortcut_flame") {
@@ -1158,10 +1197,10 @@ private fun NativeToolPanel(
                         Icon(
                             imageVector = Icons.Rounded.LocalFireDepartment,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     },
-                    label = { Text("Flame", maxLines = 1) },
+                    label = { Text("Flame", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFEA580C),
                         selectedLabelColor = Color.White,
@@ -1169,7 +1208,9 @@ private fun NativeToolPanel(
                         labelColor = Color(0xFFF97316),
                         iconColor = Color(0xFFF97316)
                     ),
-                    modifier = Modifier.testTag("quick_flame_shortcut_button")
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("quick_flame_shortcut_button")
                 )
             }
             item(key = "shortcut_mix") {
@@ -1180,16 +1221,18 @@ private fun NativeToolPanel(
                         Icon(
                             imageVector = Icons.Rounded.Grain,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     },
-                    label = { Text("Mix", maxLines = 1) },
+                    label = { Text("Mix", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         iconColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
-                    modifier = Modifier.testTag("auto_powder_mix_shortcut_button")
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("auto_powder_mix_shortcut_button")
                 )
             }
             if (state.selectedMaterialId == MaterialType.CONCRETE.id && state.toolMode == ToolMode.PEN) {
@@ -1204,20 +1247,22 @@ private fun NativeToolPanel(
                             Icon(
                                 imageVector = Icons.Rounded.Palette,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         },
                         trailingIcon = {
                             Box(
                                 modifier = Modifier
-                                    .size(12.dp)
+                                    .size(10.dp)
                                     .clip(CircleShape)
                                     .background(concreteSwatch)
                                     .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
                             )
                         },
-                        label = { Text("Color", maxLines = 1) },
-                        modifier = Modifier.testTag("quick_concrete_color_button")
+                        label = { Text("Color", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        modifier = Modifier
+                            .height(30.dp)
+                            .testTag("quick_concrete_color_button")
                     )
                 }
             }
@@ -1232,16 +1277,18 @@ private fun NativeToolPanel(
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         },
-                        label = { Text("Tune $power/$sens", maxLines = 1) },
+                        label = { Text("Tune $power/$sens", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = Color(0xFF7F1D1D),
                             selectedLabelColor = Color(0xFFFCA5A5),
                             selectedLeadingIconColor = Color(0xFFFCA5A5)
                         ),
-                        modifier = Modifier.testTag("quick_exploder_config_button")
+                        modifier = Modifier
+                            .height(30.dp)
+                            .testTag("quick_exploder_config_button")
                     )
                 }
             }
@@ -1264,7 +1311,7 @@ private fun NativeToolPanel(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = "${state.brushLevel}/${BrushSizeScale.MAX_LEVEL}",
@@ -1290,38 +1337,40 @@ private fun NativeToolPanel(
                 steps = BrushSizeScale.MAX_LEVEL - BrushSizeScale.MIN_LEVEL - 1,
                 modifier = Modifier
                     .weight(1f)
+                    .height(32.dp)
                     .testTag("brush_size_slider")
             )
 
             IconButton(
                 onClick = onInspectSelected,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(34.dp)
                     .testTag("inspect_selected_material_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Info,
-                    contentDescription = "Material thermodynamic specs"
+                    contentDescription = "Material thermodynamic specs",
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
             OutlinedButton(
                 onClick = onRequestClear,
-                contentPadding = PaddingValues(horizontal = 10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier
-                    .height(40.dp)
+                    .height(32.dp)
                     .testTag("clear_page_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteSweep,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(3.dp))
                 Text(
                     text = "Clear",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1
                 )

@@ -454,14 +454,14 @@ private fun NeumorphicAccentButton(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val rimBrush = remember(accentRimColor) {
+        Brush.verticalGradient(listOf(accentRimColor, NeumorphDarkRim))
+    }
     Surface(
         onClick = onClick,
         color = fillColor,
         shape = RoundedCornerShape(13.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(listOf(accentRimColor, NeumorphDarkRim))
-        ),
+        border = BorderStroke(width = 1.dp, brush = rimBrush),
         modifier = modifier
     ) {
         Row(
@@ -513,6 +513,7 @@ private fun CompactSavedProjectCard(
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             BlueprintThumbnail(
+                cacheKey = "${page.id}:${page.updatedAt}:${page.particleCount}",
                 compressedGridBase64 = page.compressedGridBase64,
                 isActive = isActive,
                 contentDescription = "${page.name} blueprint preview"
@@ -609,6 +610,7 @@ private fun CompactSavedProjectCard(
 
 @Composable
 private fun BlueprintThumbnail(
+    cacheKey: String,
     compressedGridBase64: String,
     isActive: Boolean,
     contentDescription: String,
@@ -616,13 +618,13 @@ private fun BlueprintThumbnail(
 ) {
     val thumbWidth = 54
     val thumbHeight = 88
-    val cachedBitmap = remember(compressedGridBase64) {
-        blueprintThumbnailCache.get(compressedGridBase64)
+    val cachedBitmap = remember(cacheKey) {
+        blueprintThumbnailCache.get(cacheKey)
     }
 
     val bitmapState by produceState<ImageBitmap?>(
         initialValue = cachedBitmap,
-        key1 = compressedGridBase64
+        key1 = cacheKey
     ) {
         if (cachedBitmap != null) {
             value = cachedBitmap
@@ -637,7 +639,7 @@ private fun BlueprintThumbnail(
             Bitmap.createBitmap(pixels, thumbWidth, thumbHeight, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
         if (rendered != null) {
-            blueprintThumbnailCache.put(compressedGridBase64, rendered)
+            blueprintThumbnailCache.put(cacheKey, rendered)
         }
         value = rendered
     }

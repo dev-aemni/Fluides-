@@ -249,8 +249,8 @@ class FluidesViewModel(
         val ay = event.values.getOrNull(1) ?: return
         if (!ax.isFinite() || !ay.isFinite()) return
         val planarSq = ax * ax + ay * ay
-        val targetGx: Float
-        val targetGy: Float
+        var targetGx: Float
+        var targetGy: Float
         if (planarSq < 1.8f) {
             targetGx = 0f
             targetGy = 1f
@@ -258,13 +258,26 @@ class FluidesViewModel(
             val mag = sqrt(planarSq).coerceAtLeast(0.01f)
             targetGx = (-ax / mag).coerceIn(-1f, 1f)
             targetGy = (ay / mag).coerceIn(-1f, 1f)
+            // Snap small hand tilt (< ~11 deg) cleanly to vertical or horizontal cardinal axis so straight drops never drift sideways
+            if (kotlin.math.abs(targetGx) < 0.20f && targetGy > 0.85f) {
+                targetGx = 0f
+                targetGy = 1f
+            } else if (kotlin.math.abs(targetGx) < 0.20f && targetGy < -0.85f) {
+                targetGx = 0f
+                targetGy = -1f
+            } else if (kotlin.math.abs(targetGy) < 0.20f && kotlin.math.abs(targetGx) > 0.85f) {
+                targetGx = if (targetGx > 0f) 1f else -1f
+                targetGy = 0f
+            }
         }
         val smooth = 0.35f
         val nextGx = engine.gravityX + (targetGx - engine.gravityX) * smooth
         val nextGy = engine.gravityY + (targetGy - engine.gravityY) * smooth
         val norm = sqrt(nextGx * nextGx + nextGy * nextGy).coerceAtLeast(0.01f)
-        engine.gravityX = (nextGx / norm).coerceIn(-1f, 1f)
-        engine.gravityY = (nextGy / norm).coerceIn(-1f, 1f)
+        val outGx = (nextGx / norm).coerceIn(-1f, 1f)
+        val outGy = (nextGy / norm).coerceIn(-1f, 1f)
+        engine.gravityX = if (kotlin.math.abs(outGx) < 0.06f && kotlin.math.abs(outGy) > 0.90f) 0f else outGx
+        engine.gravityY = if (kotlin.math.abs(outGy) < 0.06f && kotlin.math.abs(outGx) > 0.90f) 0f else outGy
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
