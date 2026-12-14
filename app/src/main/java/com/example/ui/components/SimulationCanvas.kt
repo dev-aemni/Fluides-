@@ -81,9 +81,11 @@ fun SimulationCanvas(
     autoPourStatusText: String? = null,
     onStopAutoPour: () -> Unit = {},
     selectedMaterialId: Byte = selectedMaterial.id,
-    activePourMaterialId: Byte? = activePourMaterial?.id
+    activePourMaterialId: Byte? = activePourMaterial?.id,
+    frameTickProvider: () -> Long = { frameTick }
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
+    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val gridWidth = FluidEngine.GRID_WIDTH
@@ -134,9 +136,8 @@ fun SimulationCanvas(
                 }
         ) {
             @Suppress("UNUSED_EXPRESSION")
-            frameTick
+            frameTickProvider()
 
-            val imageBitmap = bitmap.asImageBitmap()
             drawImage(
                 image = imageBitmap,
                 dstOffset = IntOffset.Zero,

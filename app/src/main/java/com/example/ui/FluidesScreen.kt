@@ -513,7 +513,8 @@ fun FluidesScreen(
                     ) {
                         SimulationCanvas(
                             bitmap = viewModel.renderBitmap,
-                            frameTick = state.frameTick,
+                            frameTick = 0L,
+                            frameTickProvider = { viewModel.renderFrameTick.longValue },
                             toolMode = state.toolMode,
                             brushRadius = state.brushRadius,
                             brushRadiusCells = state.brushRadiusCells,
@@ -584,7 +585,8 @@ fun FluidesScreen(
                     ) {
                         SimulationCanvas(
                             bitmap = viewModel.renderBitmap,
-                            frameTick = state.frameTick,
+                            frameTick = 0L,
+                            frameTickProvider = { viewModel.renderFrameTick.longValue },
                             toolMode = state.toolMode,
                             brushRadius = state.brushRadius,
                             brushRadiusCells = state.brushRadiusCells,
@@ -610,8 +612,8 @@ fun FluidesScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             QuickMaterialStrip(
                                 selectedMaterialId = state.selectedMaterialId,
@@ -816,6 +818,9 @@ private fun QuickMaterialStrip(
             MaterialType.URANIUM,
             MaterialType.PLUTONIUM,
             MaterialType.RADIUM,
+            MaterialType.SOLID_ALUMINUM,
+            MaterialType.SOLID_SODIUM,
+            MaterialType.SOLID_POTASSIUM,
             MaterialType.TIN,
             MaterialType.SODIUM,
             MaterialType.LITHIUM,
@@ -1041,7 +1046,7 @@ private fun NativeToolPanel(
     modifier: Modifier = Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -1118,9 +1123,7 @@ private fun NativeToolPanel(
                         labelColor = Color(0xFF38BDF8),
                         iconColor = Color(0xFF38BDF8)
                     ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("quick_water_shortcut_button")
+                    modifier = Modifier.testTag("quick_water_shortcut_button")
                 )
             }
             item(key = "shortcut_wall") {
@@ -1143,9 +1146,7 @@ private fun NativeToolPanel(
                         labelColor = Color(0xFFE29587),
                         iconColor = Color(0xFFE29587)
                     ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("quick_wall_shortcut_button")
+                    modifier = Modifier.testTag("quick_wall_shortcut_button")
                 )
             }
             item(key = "shortcut_flame") {
@@ -1168,9 +1169,7 @@ private fun NativeToolPanel(
                         labelColor = Color(0xFFF97316),
                         iconColor = Color(0xFFF97316)
                     ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("quick_flame_shortcut_button")
+                    modifier = Modifier.testTag("quick_flame_shortcut_button")
                 )
             }
             item(key = "shortcut_mix") {
@@ -1190,9 +1189,7 @@ private fun NativeToolPanel(
                         labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         iconColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("auto_powder_mix_shortcut_button")
+                    modifier = Modifier.testTag("auto_powder_mix_shortcut_button")
                 )
             }
             if (state.selectedMaterialId == MaterialType.CONCRETE.id && state.toolMode == ToolMode.PEN) {
@@ -1220,9 +1217,7 @@ private fun NativeToolPanel(
                             )
                         },
                         label = { Text("Color", maxLines = 1) },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("quick_concrete_color_button")
+                        modifier = Modifier.testTag("quick_concrete_color_button")
                     )
                 }
             }
@@ -1246,9 +1241,7 @@ private fun NativeToolPanel(
                             selectedLabelColor = Color(0xFFFCA5A5),
                             selectedLeadingIconColor = Color(0xFFFCA5A5)
                         ),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("quick_exploder_config_button")
+                        modifier = Modifier.testTag("quick_exploder_config_button")
                     )
                 }
             }
@@ -1258,83 +1251,36 @@ private fun NativeToolPanel(
             BrushSizeScale.formatBrushVolume(BrushSizeScale.volumeMlForLevel(state.brushLevel))
         }
 
+        // Single consolidated bottom control row: Brush Size badge + 50-step Slider + Info + Clear
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.testTag("brush_level_badge")
             ) {
-                Text(
-                    text = "Brush Size",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.testTag("brush_level_badge")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "${state.brushLevel}/${BrushSizeScale.MAX_LEVEL} • $brushVolumeLabel",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "${state.brushLevel}/${BrushSizeScale.MAX_LEVEL}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        maxLines = 1
                     )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onInspectSelected,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("inspect_selected_material_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = "Material thermodynamic specs"
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onRequestClear,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("clear_page_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteSweep,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "Clear",
-                        color = MaterialTheme.colorScheme.error
+                        text = brushVolumeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        maxLines = 1
                     )
                 }
             }
-        }
 
-        // Discrete 50-level stepped Brush Size slider (250 mL to 50L)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "250 mL",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Slider(
                 value = state.brushLevel.toFloat(),
                 onValueChange = { raw ->
@@ -1346,11 +1292,40 @@ private fun NativeToolPanel(
                     .weight(1f)
                     .testTag("brush_size_slider")
             )
-            Text(
-                text = "50L",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            IconButton(
+                onClick = onInspectSelected,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("inspect_selected_material_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "Material thermodynamic specs"
+                )
+            }
+
+            OutlinedButton(
+                onClick = onRequestClear,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .height(40.dp)
+                    .testTag("clear_page_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteSweep,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Clear",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

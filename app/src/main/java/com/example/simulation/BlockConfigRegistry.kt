@@ -56,6 +56,10 @@ object BlockConfigRegistry {
     var exploderSensitivity: Int = DEFAULT_EXPLODER_SENSITIVITY
         private set
 
+    @Volatile
+    var configVersion: Int = 0
+        private set
+
     fun deriveAccentColor(baseArgb: Int): Int {
         val r = ((baseArgb shr 16) and 0xFF)
         val g = ((baseArgb shr 8) and 0xFF)
@@ -71,6 +75,7 @@ object BlockConfigRegistry {
         val opaqueAccent = accentArgb or 0xFF000000.toInt()
         concreteBaseColor = opaqueBase
         concreteAccentColor = opaqueAccent
+        configVersion++
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             ?.edit()
             ?.putInt(KEY_CONCRETE_BASE, opaqueBase)
@@ -87,6 +92,7 @@ object BlockConfigRegistry {
         val s = sensitivity.coerceIn(1, 10)
         exploderPower = p
         exploderSensitivity = s
+        configVersion++
         context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             ?.edit()
             ?.putInt(KEY_EXPLODER_POWER, p)
@@ -101,6 +107,7 @@ object BlockConfigRegistry {
             concreteAccentColor = prefs.getInt(KEY_CONCRETE_ACCENT, DEFAULT_CONCRETE_ACCENT)
             exploderPower = prefs.getInt(KEY_EXPLODER_POWER, DEFAULT_EXPLODER_POWER).coerceIn(1, 10)
             exploderSensitivity = prefs.getInt(KEY_EXPLODER_SENSITIVITY, DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
+            configVersion++
         } catch (_: Exception) {
             // Keep defaults
         }

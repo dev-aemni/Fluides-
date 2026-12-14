@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -56,7 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -79,7 +80,6 @@ import com.example.data.SimulationPageEntity
 import com.example.ui.components.gravityLabel
 import com.example.ui.theme.NeumorphDarkRim
 import com.example.ui.theme.NeumorphLightRim
-import com.example.ui.theme.NeumorphShadow
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianSurface
@@ -108,6 +108,12 @@ private val HeroBevelBrush = Brush.linearGradient(
 private val MorphSurfaceBrush = Brush.verticalGradient(
     colors = listOf(ObsidianSurfaceHigh, ObsidianSurface)
 )
+
+private val ActiveCardSurfaceBrush = Brush.horizontalGradient(
+    colors = listOf(ObsidianSurfaceHighest, ObsidianSurface)
+)
+
+private val blueprintThumbnailCache = LruCache<String, ImageBitmap>(32)
 
 @Composable
 fun WelcomeHomeScreen(
@@ -151,27 +157,31 @@ fun WelcomeHomeScreen(
                 .background(ObsidianBg)
                 .padding(innerPadding)
         ) {
-            // Soft ambient warm orange glow depth on dark obsidian canvas
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x24F97316), Color(0x00F97316)),
-                        center = Offset(size.width * 0.88f, size.height * 0.08f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.88f, size.height * 0.08f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x16FBBF24), Color(0x00FBBF24)),
-                        center = Offset(size.width * 0.10f, size.height * 0.25f),
-                        radius = size.width * 0.55f
-                    ),
-                    radius = size.width * 0.55f,
-                    center = Offset(size.width * 0.10f, size.height * 0.25f)
-                )
-            }
+            // Cached ambient warm orange glow depth on dark obsidian canvas
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val c1 = Offset(size.width * 0.88f, size.height * 0.08f)
+                        val r1 = size.width * 0.72f
+                        val b1 = Brush.radialGradient(
+                            colors = listOf(Color(0x24F97316), Color(0x00F97316)),
+                            center = c1,
+                            radius = r1.coerceAtLeast(1f)
+                        )
+                        val c2 = Offset(size.width * 0.10f, size.height * 0.25f)
+                        val r2 = size.width * 0.55f
+                        val b2 = Brush.radialGradient(
+                            colors = listOf(Color(0x16FBBF24), Color(0x00FBBF24)),
+                            center = c2,
+                            radius = r2.coerceAtLeast(1f)
+                        )
+                        onDrawBehind {
+                            drawCircle(brush = b1, radius = r1, center = c1)
+                            drawCircle(brush = b2, radius = r2, center = c2)
+                        }
+                    }
+            )
 
             LazyColumn(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -188,12 +198,6 @@ fun WelcomeHomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
-                            .shadow(
-                                elevation = 14.dp,
-                                shape = RoundedCornerShape(22.dp),
-                                ambientColor = NeumorphShadow,
-                                spotColor = NeumorphShadow
-                            )
                             .clip(RoundedCornerShape(22.dp))
                             .background(MorphSurfaceBrush)
                     ) {
@@ -209,18 +213,10 @@ fun WelcomeHomeScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(54.dp)
-                                        .shadow(
-                                            elevation = 8.dp,
-                                            shape = RoundedCornerShape(15.dp),
-                                            ambientColor = Color(0x44F97316),
-                                            spotColor = Color(0x44F97316)
-                                        )
                                         .clip(RoundedCornerShape(15.dp))
                                         .border(
                                             width = 1.2.dp,
-                                            brush = Brush.linearGradient(
-                                                listOf(Color(0x66FB923C), ObsidianBorder)
-                                            ),
+                                            brush = HeroBevelBrush,
                                             shape = RoundedCornerShape(15.dp)
                                         )
                                 ) {
@@ -466,12 +462,7 @@ private fun NeumorphicAccentButton(
             width = 1.dp,
             brush = Brush.verticalGradient(listOf(accentRimColor, NeumorphDarkRim))
         ),
-        modifier = modifier.shadow(
-            elevation = 6.dp,
-            shape = RoundedCornerShape(13.dp),
-            ambientColor = NeumorphShadow,
-            spotColor = NeumorphShadow
-        )
+        modifier = modifier
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -496,10 +487,12 @@ private fun CompactSavedProjectCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val borderBrush = if (isActive) {
-        Brush.linearGradient(listOf(WelcomeOrangePrimary.copy(alpha = 0.7f), ObsidianBorder))
-    } else {
-        Brush.verticalGradient(listOf(NeumorphLightRim, Color(0xFF1A1E29)))
+    val borderBrush = remember(isActive) {
+        if (isActive) {
+            Brush.linearGradient(listOf(WelcomeOrangePrimary.copy(alpha = 0.7f), ObsidianBorder))
+        } else {
+            Brush.verticalGradient(listOf(NeumorphLightRim, Color(0xFF1A1E29)))
+        }
     }
 
     Surface(
@@ -508,20 +501,8 @@ private fun CompactSavedProjectCard(
         shape = RoundedCornerShape(15.dp),
         border = BorderStroke(if (isActive) 1.3.dp else 1.dp, borderBrush),
         modifier = modifier
-            .shadow(
-                elevation = if (isActive) 8.dp else 5.dp,
-                shape = RoundedCornerShape(15.dp),
-                ambientColor = NeumorphShadow,
-                spotColor = NeumorphShadow
-            )
             .clip(RoundedCornerShape(15.dp))
-            .background(
-                if (isActive) {
-                    Brush.horizontalGradient(listOf(ObsidianSurfaceHighest, ObsidianSurface))
-                } else {
-                    MorphSurfaceBrush
-                }
-            )
+            .background(if (isActive) ActiveCardSurfaceBrush else MorphSurfaceBrush)
             .testTag("home_project_card_${page.id}")
     ) {
         Row(
@@ -635,12 +616,19 @@ private fun BlueprintThumbnail(
 ) {
     val thumbWidth = 54
     val thumbHeight = 88
+    val cachedBitmap = remember(compressedGridBase64) {
+        blueprintThumbnailCache.get(compressedGridBase64)
+    }
 
     val bitmapState by produceState<ImageBitmap?>(
-        initialValue = null,
+        initialValue = cachedBitmap,
         key1 = compressedGridBase64
     ) {
-        value = withContext(Dispatchers.Default) {
+        if (cachedBitmap != null) {
+            value = cachedBitmap
+            return@produceState
+        }
+        val rendered = withContext(Dispatchers.Default) {
             val pixels = GridCodec.renderThumbnailPixels(
                 compressedBase64 = compressedGridBase64,
                 thumbWidth = thumbWidth,
@@ -648,6 +636,10 @@ private fun BlueprintThumbnail(
             ) ?: return@withContext null
             Bitmap.createBitmap(pixels, thumbWidth, thumbHeight, Bitmap.Config.ARGB_8888).asImageBitmap()
         }
+        if (rendered != null) {
+            blueprintThumbnailCache.put(compressedGridBase64, rendered)
+        }
+        value = rendered
     }
 
     Box(

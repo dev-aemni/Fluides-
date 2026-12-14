@@ -21,7 +21,7 @@
 - **Tap (Yellow Tap Icon)**: Pick any fluid or powder and draw a yellow Tap valve that continuously releases that fluid or powder from itself until erased.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
 - **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 72-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
+- **All (Material Palette)**: Opens the full 75-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
 - **Quick Shortcuts Row (`Water`, `Wall`, `Flame`, `Mix`)**: Instant 1-tap shortcuts to `Water`, `Brick Wall`, `Flame`, and `Auto Powder Mix`, plus contextual **Color** / **Tune** buttons when `Solid Concrete` or `Exploder Block` is active.
 - **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the live chamber cleanly.
 
@@ -69,23 +69,24 @@ Every flammable fuel and reactive powder displays a four-digit **`Flameability X
    - `Water` freezes to `Ice` (`≤ 0°C`) and boils to `Steam` (`≥ 100°C`); `Steam` cools back into falling `Water` (`≤ 96°C`).
    - `Liquid Nitrogen`, `Liquid Oxygen`, and `Superfluid Helium` emit chilling `Cryo Vapor` mist when warmed.
    - Buoyant gases (`Steam`, `Soot / Smoke`, `Cryo Vapor`, `Flame`) swirl naturally opposite the active 2D tilt-gravity vector and vent cleanly across open chamber borders instead of clumping on ceilings.
-   - **Parent-Preserving Melting & Solidification**: Every metal and solid melts into its matching liquid (`Molten Metal`, `Molten Tin`, or `Lava`) preserving its exact source identity and solidifies back into that **exact same material** upon cooling — `Tin Powder` (`232°C`/`228°C`), `Sodium` (`98°C`/`92°C`), `Lithium` (`180°C`/`172°C`), `Lead Shield` (`328°C`/`320°C`), `Plutonium-239` (`640°C`/`628°C`), `Magnesium Grain` (`650°C`/`638°C`), `Aluminum Dust` (`660°C`/`648°C`), `Radium-226` (`700°C`/`688°C`), `Copper Pipe Wall` (`1,085°C`/`1,065°C`), `Uranium-235` (`1,132°C`/`1,115°C`), `Steel Conductor` (`1,370°C`/`1,345°C`), `Brick Wall` (`1,520°C`/`900°C`), `Solid Concrete` (`1,650°C`/`950°C`), `Obsidian` (`1,650°C`/`950°C`), `Lab Glass` (`1,850°C`/`1,100°C`), `Thermal Ceramic` (`2,500°C`/`1,450°C`), and `Basalt Wall` (`1,280°C`/`650°C`). Melted radioactive metals keep generating fission heat and sparks while molten.
+   - **Parent-Preserving Melting & Solidification**: Every metal and solid melts into its matching liquid (`Molten Metal`, `Molten Tin`, or `Lava`) preserving its exact source identity and solidifies back into that **exact same material** upon cooling — `Tin Powder` (`232°C`/`228°C`), `Solid Potassium` (`63°C`/`58°C`), `Solid Sodium` (`98°C`/`92°C`), `Sodium` (`98°C`/`92°C`), `Lithium` (`180°C`/`172°C`), `Lead Shield` (`328°C`/`320°C`), `Plutonium-239` (`640°C`/`628°C`), `Magnesium Grain` (`650°C`/`638°C`), `Aluminum Dust` (`660°C`/`648°C`), `Solid Aluminum` (`660°C`/`648°C`), `Radium-226` (`700°C`/`688°C`), `Copper Pipe Wall` (`1,085°C`/`1,065°C`), `Uranium-235` (`1,132°C`/`1,115°C`), `Steel Conductor` (`1,370°C`/`1,345°C`), `Brick Wall` (`1,520°C`/`900°C`), `Solid Concrete` (`1,650°C`/`950°C`), `Obsidian` (`1,650°C`/`950°C`), `Lab Glass` (`1,850°C`/`1,100°C`), `Thermal Ceramic` (`2,500°C`/`1,450°C`), and `Basalt Wall` (`1,280°C`/`650°C`). Melted radioactive metals keep generating fission heat, sparks, and ionizing radiation while molten.
    - `Silica Sand` fuses into `Lab Glass` under extreme heat (`≥ 1,450°C`).
    - `Thermite Powder` and `Magnesium Grain` melt adjacent `Steel Conductor`, `Copper Pipe Wall`, `Lead Shield`, `Brick Wall`, `Solid Concrete`, and `Basalt Wall` into their exact molten liquid above `1,220°C`.
 6. **Chemical, Nuclear & Pyrotechnic Rules**:
-   - **Nuclear Fission & Lead Shielding**: Clustering `Uranium-235` (`2+` neighbors) or `Plutonium-239` triggers self-sustaining fission heat (`2,200–2,850°C`) and emits ionizing radiation sparks that boil nearby `Water`. Surrounding cores with `Lead Shield` (`Pb`) absorbs radiation sparks and damps runaway fission heat.
-   - **Alkali Metals + Water**: Dropping `Sodium` or `Lithium` onto `Water`, `Ice`, or acids triggers rapid exothermic reactions—`Sodium` pops with a shockwave & golden sparks, while `Lithium` fizzes crimson-magenta flames.
+   - **Nuclear Fission, Radiation Particles & Lead Shielding**: Clustering `Uranium-235` (`2+` neighbors) or `Plutonium-239` triggers self-sustaining fission heat (`2,200–2,850°C`), while `Uranium-235`, `Plutonium-239`, and `Radium-226` continuously emit straight-line ionizing `Radiation Particle` (`α/β/γ`) rays and periodic fission sparks that heat targets and boil `Water`. Surrounding cores with `Lead Shield` (`Pb`) absorbs 100% of escaping radiation particles and sparks while damping fission heat.
+   - **Alkali Metals + Water**: Dropping `Solid Sodium`, `Solid Potassium`, `Sodium`, or `Lithium` onto `Water`, `Ice`, `Steam`, or acids triggers violent exothermic reactions (both solid and molten)—`Solid Sodium` / `Sodium` pop with shockwaves & golden sparks, `Solid Potassium` erupts with lilac-violet flames & sparks, and `Lithium` fizzes crimson-magenta flames.
    - **Pyrophoric White Phosphorus**: `White Phosphorus` (`P₄`) spontaneously auto-ignites in warm air above `34°C` with thick smoke, but stays safely inert submerged under `Water`.
    - **Hypergolic Ignition**: `Hydrazine` + (`Liquid Oxygen`, `Nitric Acid`, or `H₂O₂ Propellant`) ignites immediately on contact into supersonic `Rocket Exhaust`.
    - **Nitric Acid Corrosion**: `Nitric Acid` slowly corrodes `Basalt Wall` and `Steel Conductor` into smoke (use `Lab Glass` or `Lead Shield` for acid tanks).
    - **H₂O₂ Decomposition**: `H₂O₂ Propellant` decomposes into hot `Steam` on `Steel Conductor` or heat (`≥ 140°C`).
    - **Wet Powder Safety**: Touching `Water` puts out open fire and keeps `Blast Powder`, `Flash Powder`, and `Sparkler Dust` completely inert while wet.
    - **Copper Colorant**: `Copper Salt` turns nearby `Flame`, `Spark Ember`, and `Sparkler Dust` fountains vivid emerald-cyan.
+   - **Surface-Inward Powder Burning & Smoke**: Dry powders (`Charcoal Dust`, `Coal Dust`, `Wood Sawdust`, `Sulfur Powder`, metal dusts, and pyrotechnics) burn steadily inward only at exposed air/flame surfaces with localized ember glows and release wispy `Soot / Smoke`, rather than flashing or yellowing whole piles at once.
    - **Slow Top-Down Clean Oil Burning**: Hydrocarbon pools burn slowly, calmly, and strictly at air-exposed surfaces with clean flames (no oil gas or smoke buildup) unless mixed with an oxidiser.
 
 ---
 
-## 4. Complete Material Catalog (72 Built-In Selectable Items + Unlimited Custom Fluids & 8 Automatic States)
+## 4. Complete Material Catalog (75 Built-In Selectable Items + Unlimited Custom Fluids & 9 Automatic States)
 
 ### Category 1: Fuels & Oils (16)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns slowly top-down with clean orange-gold flame.
@@ -168,25 +169,29 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Lab Glass** (`Borosilicate`) — Non-flammable — `5%` conductivity insulated glass; resists `Nitric Acid` corrosion.
 - **Ice** (`H₂O(s)`) — Non-flammable — Frozen `-15°C` barrier; melts into `Water` above `1°C`.
 
-### Category 9: Chemical & Radioactive Elements (8)
-- **Uranium-235** (`²³⁵U`) — Non-flammable — `ρ 19.10` • Ultra-dense radioactive fissile metal; clusters self-heat up to `2,200°C`, boil water, and emit ionizing radiation sparks (shielded by `Lead Shield`).
-- **Plutonium-239** (`²³⁹Pu`) — Non-flammable — `ρ 19.86` • Supercritical actinide; surges with Cherenkov cyan fission heat (`2,850°C`) and intense radiation sparks (shielded by `Lead Shield`).
-- **Radium-226** (`²²⁶Ra`) — Non-flammable — `ρ 5.50` • Radioluminescent element; glows neon green and emits steady decay warmth & green radiation sparks.
+### Category 9: Chemical & Radioactive Elements (11)
+- **Uranium-235** (`²³⁵U`) — Non-flammable — `ρ 19.10` • Ultra-dense radioactive fissile metal; clusters self-heat up to `2,200°C`, boil water, and emit ionizing `Radiation Particle` rays & sparks (shielded by `Lead Shield`).
+- **Plutonium-239** (`²³⁹Pu`) — Non-flammable — `ρ 19.86` • Supercritical actinide; surges with Cherenkov cyan fission heat (`2,850°C`) and intense `Radiation Particle` rays & sparks (shielded by `Lead Shield`).
+- **Radium-226** (`²²⁶Ra`) — Non-flammable — `ρ 5.50` • Radioluminescent element; glows neon green and emits steady decay warmth, green radiation sparks, and `Radiation Particle` rays.
+- **Solid Aluminum** (`Al(s)`) — Non-flammable — `ρ 2.70` • Lightweight structural metal solid (`88%` thermal conductivity); melts cleanly at `660°C` into `Molten Metal` and cools back to `Solid Aluminum`.
+- **Solid Sodium** (`Na(s)`) — `Flameability 18/35` — `ρ 0.97` • Solid reactive alkali metal block; melts at `98°C` and reacts violently with `Water`, `Ice`, `Steam`, or acids with golden shockwaves & sparks.
+- **Solid Potassium** (`K(s)`) — `Flameability 21/32` — `ρ 0.86` • Ultra-reactive silvery-lilac solid alkali metal; melts at `63°C` and erupts violently with lilac-violet flames on `Water` or acid contact.
 - **Tin Powder** (`Sn`) — Non-flammable — `ρ 7.31` • Silvery low-melting metal powder; melts cleanly into liquid `Molten Tin` at `232°C` and freezes solid again below `228°C`.
-- **Sodium** (`Na`) — `Flameability 29/35` — `ρ 0.97` • Reactive alkali metal; barely floats on `Water` and pops explosively with golden sparks on Water or acid contact.
+- **Sodium** (`Na`) — `Flameability 29/35` — `ρ 0.97` • Reactive alkali metal powder; barely floats on `Water` and pops explosively with golden sparks on Water or acid contact.
 - **Lithium** (`Li`) — `Flameability 24/40` — `ρ 0.53` • Lightest solid metal; floats high on oils & `Water`, fizzing crimson-magenta flames upon touching Water.
 - **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
-- **Lead Shield** (`Pb`) — Non-flammable wall — `ρ 11.34` • Heavy radiation shielding metal wall; blocks radioactive sparks and damps Uranium/Plutonium fission heat.
+- **Lead Shield** (`Pb`) — Non-flammable wall — `ρ 11.34` • Heavy radiation shielding metal wall; blocks 100% of `Radiation Particle` rays & radioactive sparks and damps fission heat.
 
-### Automatic & Tool-Placed Simulation States (8 Non-Palette States)
+### Automatic & Tool-Placed Simulation States (9 Non-Palette States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
 - **Steam** (`H₂O(g)`): Rising water vapor that condenses back into falling `Water` below `96°C`.
-- **Molten Metal** (`M(l)`): Liquid molten metal (`Steel`, `Copper`, `Lead`, `Uranium`, `Plutonium`, `Radium`, `Aluminum`, `Magnesium`, `Sodium`, `Lithium`) preserving its exact source metal and cooling straight back into that original metal.
+- **Molten Metal** (`M(l)`): Liquid molten metal (`Steel`, `Copper`, `Lead`, `Uranium`, `Plutonium`, `Radium`, `Solid Aluminum`, `Aluminum Dust`, `Magnesium Grain`, `Solid Sodium`, `Solid Potassium`, `Sodium`, `Lithium`) preserving its exact source metal and cooling straight back into that original metal.
 - **Molten Tin** (`Sn(l)`): Liquid molten silver-pewter metal formed when `Tin Powder` is heated above `232°C`; solidifies back below `228°C`.
-- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from pyrotechnics, smoke flares, wood, and phosphorus that vents cleanly past open borders.
+- **Soot / Smoke** (`C(s)+CO₂`): Rising exhaust from pyrotechnics, combustible powder dusts, smoke flares, wood, and phosphorus that vents cleanly past open borders.
 - **Rocket Exhaust** (`Plasma Jet`): `2,200°C` propulsion plume from `Hydrox`, `Hydrazine`, and `LOX`.
 - **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `LN₂`, `LOX`, and `Superfluid Helium`.
 - **Fluid/Powder Tap** (`Tap`): Yellow valve block placed by the **Tap** tool that continuously emits its assigned fluid or powder.
+- **Radiation Particle** (`α/β/γ`): High-energy straight-line ionizing particle emitted by `Uranium-235`, `Plutonium-239`, and `Radium-226`; heats matter on contact and is 100% absorbed by `Lead Shield`.
 
 ---
 

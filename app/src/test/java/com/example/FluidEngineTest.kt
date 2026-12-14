@@ -1435,4 +1435,183 @@ class FluidEngineTest {
             tempFile.delete()
         }
     }
+
+    @Test
+    fun powderDustBurnsSlowlyAtExposedSurfaceEmitsSmokeAndPreservesInnerColor() {
+        for (mat in listOf(MaterialType.CHARCOAL_DUST, MaterialType.COAL_DUST, MaterialType.WOOD_DUST)) {
+            val engine = FluidEngine(width = 20, height = 22)
+            for (y in 12..19) {
+                engine.types[y * 20 + 5] = MaterialType.INDESTRUCTIBLE.id
+                engine.types[y * 20 + 14] = MaterialType.INDESTRUCTIBLE.id
+            }
+            for (x in 5..14) engine.types[19 * 20 + x] = MaterialType.INDESTRUCTIBLE.id
+
+            var initialCount = 0
+            for (y in 15..18) {
+                for (x in 6..13) {
+                    val idx = y * 20 + x
+                    engine.types[idx] = mat.id
+                    engine.temps[idx] = 22f
+                    engine.life[idx] = 100
+                    initialCount++
+                }
+            }
+            // Ignite the top exposed surface
+            engine.paintDisc(9, 14, radiusCells = 1f, material = MaterialType.FIRE)
+            engine.paintDisc(11, 14, radiusCells = 1f, material = MaterialType.FIRE)
+
+            var smokeCount = 0
+            repeat(35) {
+                engine.step()
+                smokeCount += countMaterial(engine, MaterialType.SMOKE)
+            }
+
+            val remaining = countMaterial(engine, mat)
+            assertTrue(
+                "${mat.displayName} must burn slowly rather than flashing out ($remaining / $initialCount left)",
+                remaining >= initialCount - 6
+            )
+            assertTrue(
+                "${mat.displayName} combustion should produce wispy SMOKE (saw $smokeCount)",
+                smokeCount > 0
+            )
+            // Deep buried center cell must not ignite instantaneously without air contact
+            val deepCenterIdx = 17 * 20 + 9
+            if (engine.types[deepCenterIdx] == mat.id) {
+                assertTrue(
+                    "Buried inner ${mat.displayName} cell must not burn when sealed from oxygen",
+                    !engine.burning[deepCenterIdx]
+                )
+            }
+        }
+    }
+
+    @Test
+    fun solidAluminumSodiumAndPotassiumMeltSolidifyAndReactWithWater() {
+        // 1. Solid Aluminum melts at 660C -> MOLTEN_METAL (SOLID_ALUMINUM) -> freezes back below 648C
+        val alEngine = FluidEngine(width = 16, height = 16)
+        alEngine.ambientTempC = 700f
+        alEngine.temps.fill(700f)
+        for (x in 4..11) {
+            alEngine.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+            alEngine.temps[12 * 16 + x] = 700f
+        }
+        val alIdx = 11 * 16 + 8
+        alEngine.types[alIdx] = MaterialType.SOLID_ALUMINUM.id
+        alEngine.temps[alIdx] = 700f
+
+        repeat(3) { alEngine.step() }
+        assertTrue("Solid Aluminum above 660°C must melt into Molten Metal", countMaterial(alEngine, MaterialType.MOLTEN_METAL) >= 1)
+
+        alEngine.ambientTempC = 22f
+        for (i in 0 until alEngine.size) {
+            if (alEngine.types[i] == MaterialType.MOLTEN_METAL.id || alEngine.types[i] == MaterialType.INDESTRUCTIBLE.id) {
+                alEngine.temps[i] = 22f
+            }
+        }
+        repeat(3) { alEngine.step() }
+        assertTrue("Molten Aluminum cooled below 648°C must solidify back to Solid Aluminum", countMaterial(alEngine, MaterialType.SOLID_ALUMINUM) >= 1)
+        assertTrue("Molten Aluminum must never solidify into Basalt", countMaterial(alEngine, MaterialType.BASALT) == 0)
+
+        // 2. Solid Sodium and Solid Potassium melt cleanly when dry and react violently with Water
+        for ((alkali, meltHotTemp) in listOf(MaterialType.SOLID_SODIUM to 120f, MaterialType.SOLID_POTASSIUM to 80f)) {
+            val dryMelt = FluidEngine(width = 16, height = 16)
+            dryMelt.ambientTempC = meltHotTemp
+            dryMelt.temps.fill(meltHotTemp)
+            for (x in 4..11) {
+                dryMelt.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+                dryMelt.temps[12 * 16 + x] = meltHotTemp
+            }
+            val aIdx = 11 * 16 + 8
+            dryMelt.types[aIdx] = alkali.id
+            dryMelt.temps[aIdx] = meltHotTemp
+
+            repeat(3) { dryMelt.step() }
+            assertTrue("${alkali.displayName} above ${meltHotTemp}°C must melt cleanly when dry", countMaterial(dryMelt, MaterialType.MOLTEN_METAL) >= 1)
+
+            dryMelt.ambientTempC = 20f
+            for (i in 0 until dryMelt.size) dryMelt.temps[i] = 20f
+            repeat(3) { dryMelt.step() }
+            assertTrue("Molten ${alkali.displayName} must freeze back to ${alkali.displayName}", countMaterial(dryMelt, alkali) >= 1)
+
+            // Contact with Water triggers violent spark/fire eruption
+            val wetReact = FluidEngine(width = 16, height = 16)
+            for (x in 4..11) wetReact.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+            wetReact.types[11 * 16 + 7] = MaterialType.WATER.id
+            wetReact.temps[11 * 16 + 7] = 22f
+            wetReact.types[11 * 16 + 8] = alkali.id
+            wetReact.temps[11 * 16 + 8] = 22f
+            var sawEruption = false
+            repeat(12) {
+                wetReact.step()
+                if (countMaterial(wetReact, MaterialType.FIRE) > 0 || countMaterial(wetReact, MaterialType.SPARK) > 0) {
+                    sawEruption = true
+                }
+            }
+            assertTrue("${alkali.displayName} touching Water must erupt with sparks/fire", sawEruption)
+        }
+    }
+
+    @Test
+    fun radioactiveElementsEmitStraightRadParticlesAndLeadShieldBlocksThem() {
+        for (radioMat in listOf(MaterialType.URANIUM, MaterialType.PLUTONIUM, MaterialType.RADIUM)) {
+            val engine = FluidEngine(width = 24, height = 24)
+            for (x in 6..17) engine.types[18 * 24 + x] = MaterialType.INDESTRUCTIBLE.id
+            for (y in 15..17) {
+                for (x in 10..13) {
+                    val idx = y * 24 + x
+                    engine.types[idx] = radioMat.id
+                    engine.temps[idx] = 35f
+                }
+            }
+
+            var sawRadParticle = false
+            repeat(35) {
+                engine.step()
+                if (countMaterial(engine, MaterialType.RAD_PARTICLE) > 0) sawRadParticle = true
+            }
+            assertTrue("${radioMat.displayName} must emit ionizing RAD_PARTICLE rays", sawRadParticle)
+        }
+
+        // Lead Shield enclosure around Radium-226 (self-warms to 320C, below Lead's 328C melt point) 100% blocks RAD_PARTICLE and SPARK rays
+        val shield = FluidEngine(width = 20, height = 20)
+        for (y in 5..14) {
+            for (x in 5..14) {
+                val border = y == 5 || y == 14 || x == 5 || x == 14
+                val idx = y * 20 + x
+                if (border) {
+                    shield.types[idx] = MaterialType.LEAD.id
+                    shield.temps[idx] = 22f
+                } else if (y in 9..11 && x in 8..11) {
+                    shield.types[idx] = MaterialType.RADIUM.id
+                    shield.temps[idx] = 22f
+                }
+            }
+        }
+        repeat(45) { shield.step() }
+        var escapedRad = 0
+        for (y in 0 until 20) {
+            for (x in 0 until 20) {
+                if (y < 5 || y > 14 || x < 5 || x > 14) {
+                    val m = shield.types[y * 20 + x]
+                    if (m == MaterialType.RAD_PARTICLE.id || m == MaterialType.SPARK.id) {
+                        escapedRad++
+                    }
+                }
+            }
+        }
+        assertTrue("Lead Shield enclosure must block 100% of RAD_PARTICLE & SPARK emissions (escaped=$escapedRad)", escapedRad == 0)
+    }
+
+    @Test
+    fun gridCodecThumbnailDecodeTypesOnlyRendersNonBlankPreview() {
+        val preset = com.example.data.GridCodec.buildPreset(com.example.data.PresetScenario.DENSITY_COLUMN)
+        val encoded = com.example.data.GridCodec.encode(preset)
+        val thumbW = 36
+        val thumbH = 56
+        val pixels = com.example.data.GridCodec.renderThumbnailPixels(encoded, thumbW, thumbH)
+        assertTrue("Thumbnail pixels must decode cleanly", pixels != null && pixels.size == thumbW * thumbH)
+        val nonBlack = pixels!!.count { (it and 0x00FFFFFF) != 0 }
+        assertTrue("Thumbnail pixels rendered via decodeTypesOnly should show visible materials (nonBlack=$nonBlack)", nonBlack > 20)
+    }
 }

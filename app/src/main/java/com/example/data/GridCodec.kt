@@ -46,13 +46,25 @@ object GridCodec {
             }
             dos.flush()
         }
-        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        return base64EncodeNoWrap(baos.toByteArray())
+    }
+
+    private fun base64EncodeNoWrap(bytes: ByteArray): String = try {
+        Base64.encodeToString(bytes, Base64.NO_WRAP)
+    } catch (_: Throwable) {
+        java.util.Base64.getEncoder().encodeToString(bytes)
+    }
+
+    private fun base64DecodeNoWrap(encoded: String): ByteArray = try {
+        Base64.decode(encoded, Base64.NO_WRAP)
+    } catch (_: Throwable) {
+        java.util.Base64.getMimeDecoder().decode(encoded)
     }
 
     fun decode(base64: String, expectedSize: Int): DecodedGrid? {
         if (base64.isBlank()) return null
         return try {
-            val bytes = Base64.decode(base64, Base64.NO_WRAP)
+            val bytes = base64DecodeNoWrap(base64)
             GZIPInputStream(ByteArrayInputStream(bytes)).use { gzip ->
                 val dis = DataInputStream(gzip)
                 val size = dis.readInt()
@@ -95,6 +107,45 @@ object GridCodec {
                         System.arraycopy(rawLife, 0, life, 0, copyCount)
                     }
                     DecodedGrid(types, temps, life)
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun decodeTypesOnly(base64: String, expectedSize: Int): ByteArray? {
+        if (base64.isBlank()) return null
+        return try {
+            val bytes = base64DecodeNoWrap(base64)
+            GZIPInputStream(ByteArrayInputStream(bytes)).use { gzip ->
+                val dis = DataInputStream(gzip)
+                val size = dis.readInt()
+                if (size <= 0 || size > 100_000) return null
+                val rawTypes = ByteArray(size)
+                dis.readFully(rawTypes)
+                if (size == expectedSize) {
+                    rawTypes
+                } else {
+                    val srcW = if (size == 108 * 176) 108 else FluidEngine.GRID_WIDTH
+                    val srcH = if (srcW > 0) (size / srcW).coerceAtLeast(1) else 1
+                    val dstW = FluidEngine.GRID_WIDTH
+                    val dstH = (expectedSize / dstW).coerceAtLeast(1)
+                    val types = ByteArray(expectedSize)
+                    if (srcW * srcH == size && dstW * dstH == expectedSize) {
+                        for (dy in 0 until dstH) {
+                            val sy = (dy * srcH) / dstH
+                            val sRow = sy * srcW
+                            val dRow = dy * dstW
+                            for (dx in 0 until dstW) {
+                                val sx = (dx * srcW) / dstW
+                                types[dRow + dx] = rawTypes[sRow + sx]
+                            }
+                        }
+                    } else {
+                        System.arraycopy(rawTypes, 0, types, 0, min(size, expectedSize))
+                    }
+                    types
                 }
             }
         } catch (_: Exception) {
@@ -302,7 +353,7 @@ object GridCodec {
     ): IntArray? {
         val gridW = FluidEngine.GRID_WIDTH
         val gridH = FluidEngine.GRID_HEIGHT
-        val decoded = decode(compressedBase64, gridW * gridH) ?: return null
+        val decodedTypes = decodeTypesOnly(compressedBase64, gridW * gridH) ?: return null
         val out = IntArray(thumbWidth * thumbHeight)
         val bgArgb = 0xFF06080D.toInt()
         for (ty in 0 until thumbHeight) {
@@ -315,7 +366,7 @@ object GridCodec {
                 for (sy in sy0 until sy1) {
                     val row = sy * gridW
                     for (sx in sx0 until sx1) {
-                        val id = decoded.types[row + sx]
+                        val id = decodedTypes[row + sx]
                         if (id.toInt() != 0) {
                             chosenId = id
                             if (id != MaterialType.BASALT.id && id != MaterialType.STEEL.id && id != MaterialType.GLASS.id) {

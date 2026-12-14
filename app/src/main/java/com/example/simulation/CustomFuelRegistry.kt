@@ -67,8 +67,12 @@ object FlameabilityMath {
 object CustomFuelRegistry {
     private const val PREFS_NAME = "fluides_custom_fuels"
     private const val KEY_SPECS = "custom_fuel_specs_json"
-    const val FIRST_DYNAMIC_SLOT_ID = 80
+    const val FIRST_DYNAMIC_SLOT_ID = 88
     const val MAX_DYNAMIC_SLOT_ID = 126
+
+    @Volatile
+    var catalogVersion: Int = 0
+        private set
 
     private val defaultSpecs = listOf(
         CustomFuelSpec(
@@ -221,6 +225,7 @@ object CustomFuelRegistry {
         val updatedList = specsList.filterNot { it.slotId == nextId } + created
         specsList = updatedList
         specsById = buildLookup(updatedList)
+        catalogVersion++
         context?.let { saveToPrefs(it, updatedList) }
         return created
     }
@@ -237,6 +242,7 @@ object CustomFuelRegistry {
         }
         specsList = nextList
         specsById = buildLookup(nextList)
+        catalogVersion++
         context?.let { saveToPrefs(it, nextList) }
     }
 
@@ -246,6 +252,7 @@ object CustomFuelRegistry {
         if (nextList.size == specsList.size) return false
         specsList = nextList
         specsById = buildLookup(nextList)
+        catalogVersion++
         context?.let { saveToPrefs(it, nextList) }
         return true
     }
@@ -255,6 +262,7 @@ object CustomFuelRegistry {
         val nextList = defaultSpecs + extra
         specsList = nextList
         specsById = buildLookup(nextList)
+        catalogVersion++
         context?.let { saveToPrefs(it, nextList) }
     }
 
@@ -311,9 +319,23 @@ object CustomFuelRegistry {
 
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
-                val slotInt = obj.optInt("slotId", -1)
-                val slotId = slotInt.toByte()
-                if (!isCustomId(slotId)) continue
+                val rawSlotInt = obj.optInt("slotId", -1)
+                var slotId = rawSlotInt.toByte()
+                if (!isCustomId(slotId)) {
+                    if (rawSlotInt in 80 until FIRST_DYNAMIC_SLOT_ID) {
+                        var freeSlot = FIRST_DYNAMIC_SLOT_ID
+                        while (freeSlot <= MAX_DYNAMIC_SLOT_ID && loadedMap.containsKey(freeSlot.toByte())) {
+                            freeSlot++
+                        }
+                        if (freeSlot <= MAX_DYNAMIC_SLOT_ID) {
+                            slotId = freeSlot.toByte()
+                        } else {
+                            continue
+                        }
+                    } else {
+                        continue
+                    }
+                }
                 val fallback = defaultById[slotId] ?: defaultSpecs.first()
                 val burnRate = obj.optDouble("burnRatePerTick", fallback.burnRatePerTick.toDouble()).toFloat()
                 val flammable = if (obj.has("isFlammable")) obj.optBoolean("isFlammable", true) else burnRate > 0f
@@ -360,6 +382,7 @@ object CustomFuelRegistry {
             val result = loadedMap.values.sortedBy { it.slotId.toInt() }
             specsList = result
             specsById = buildLookup(result)
+            catalogVersion++
         } catch (_: Exception) {
             // Keep defaults if corrupt
         }

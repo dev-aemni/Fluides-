@@ -9,6 +9,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FluidesDatabase
@@ -138,6 +139,7 @@ class FluidesViewModel(
 
     private val _uiState = MutableStateFlow(FluidesUiState())
     val uiState: StateFlow<FluidesUiState> = _uiState.asStateFlow()
+    val renderFrameTick = mutableLongStateOf(0L)
     private var pourHideJob: Job? = null
     private var autoPourJob: Job? = null
     private var autosaveJob: Job? = null
@@ -146,6 +148,7 @@ class FluidesViewModel(
     @Volatile
     private var sessionRestored = false
     private var lastPeriodicSaveAtMs = 0L
+    private var lastHudSyncAtMs = 0L
 
     private fun pxToMilliliters(px: Int): Int {
         if (px <= 0) return 0
@@ -375,6 +378,7 @@ class FluidesViewModel(
             null
         }
 
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 activePage = matchedPage,
@@ -438,21 +442,33 @@ class FluidesViewModel(
                         engine.renderWidth,
                         engine.renderHeight
                     )
-                    val currentProbe = state.probeSample?.let { p ->
-                        synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
-                    }
-                    _uiState.update {
-                        it.copy(
-                            activeParticles = stats.activeParticles,
-                            totalFluidMl = pxToMilliliters(stats.liquidParticles),
-                            avgTempC = stats.avgTempC,
-                            maxTempC = stats.maxTempC,
-                            probeSample = currentProbe,
-                            frameTick = it.frameTick + 1L
-                        )
-                    }
+                    renderFrameTick.longValue = renderFrameTick.longValue + 1L
+
                     val nowMs = System.currentTimeMillis()
-                    if (nowMs - lastPeriodicSaveAtMs >= 1500L && autosaveJob?.isActive != true) {
+                    if (nowMs - lastHudSyncAtMs >= 140L || state.probeSample != null) {
+                        lastHudSyncAtMs = nowMs
+                        val nextFluidMl = pxToMilliliters(stats.liquidParticles)
+                        val currentProbe = state.probeSample?.let { p ->
+                            synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
+                        }
+                        if (state.activeParticles != stats.activeParticles ||
+                            state.totalFluidMl != nextFluidMl ||
+                            kotlin.math.abs(state.avgTempC - stats.avgTempC) >= 0.4f ||
+                            kotlin.math.abs(state.maxTempC - stats.maxTempC) >= 0.5f ||
+                            currentProbe != state.probeSample
+                        ) {
+                            _uiState.update {
+                                it.copy(
+                                    activeParticles = stats.activeParticles,
+                                    totalFluidMl = nextFluidMl,
+                                    avgTempC = stats.avgTempC,
+                                    maxTempC = stats.maxTempC,
+                                    probeSample = currentProbe
+                                )
+                            }
+                        }
+                    }
+                    if (nowMs - lastPeriodicSaveAtMs >= 4000L && autosaveJob?.isActive != true) {
                         lastPeriodicSaveAtMs = nowMs
                         autosaveJob = viewModelScope.launch(Dispatchers.IO) {
                             persistLiveSessionSync()
@@ -504,6 +520,7 @@ class FluidesViewModel(
                 }
             }
             renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+            renderFrameTick.longValue = renderFrameTick.longValue + 1L
             val currentProbe = _uiState.value.probeSample?.let { p ->
                 synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
             }
@@ -552,6 +569,7 @@ class FluidesViewModel(
                 }
                 if (!state.isRunning) {
                     renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+                    renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 }
                 val isLiquidPour = !isErase && MaterialCatalog.phase(activeMatId) == PhaseState.LIQUID
                 if (isLiquidPour && addedPx > 0) {
@@ -606,6 +624,7 @@ class FluidesViewModel(
                 }
                 if (!state.isRunning) {
                     renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+                    renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 }
                 _uiState.update {
                     it.copy(
@@ -725,6 +744,7 @@ class FluidesViewModel(
         }
         if (!_uiState.value.isRunning) {
             renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+            renderFrameTick.longValue = renderFrameTick.longValue + 1L
         }
         _uiState.update {
             it.copy(
@@ -787,6 +807,7 @@ class FluidesViewModel(
             System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
         }
         renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 showClearWarning = false,
@@ -953,6 +974,7 @@ class FluidesViewModel(
             System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
         }
         renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 selectedMaterial = MaterialType.CONCRETE,
@@ -973,6 +995,7 @@ class FluidesViewModel(
             System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
         }
         renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 blockConfigsVersion = it.blockConfigsVersion + 1,
@@ -1570,6 +1593,7 @@ class FluidesViewModel(
         pourHideJob?.cancel()
         autoPourJob?.cancel()
         renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 activePage = page,

@@ -1300,12 +1300,12 @@ enum class MaterialType(
         combustionTempC = 2150f,
         burnRatePerTick = 1.40f,
         flameColorStyle = 3,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = false,
         baseColor = 0xFFB8C4D0.toInt(),
         accentColor = 0xFFF8FAFC.toInt(),
-        description = "Fine metallic powder that glints in light and reacts vigorously with sparks, intense heat, or Iron Oxide."
+        description = "Fine metallic powder that glints in light, emits fine oxide smoke, and reacts vigorously with sparks, intense heat, or Iron Oxide."
     ),
     MAGNESIUM_GRAIN(
         id = 48,
@@ -1326,12 +1326,12 @@ enum class MaterialType(
         combustionTempC = 2650f,
         burnRatePerTick = 0.95f,
         flameColorStyle = 7,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = false,
         baseColor = 0xFFD4DCE6.toInt(),
         accentColor = 0xFFFFFFFF.toInt(),
-        description = "Bright-burning metal grain that emits an intense dazzling white glow & sparks when ignited."
+        description = "Bright-burning metal grain that emits an intense white glow, sparks & oxide smoke when ignited."
     ),
     SULFUR_POWDER(
         id = 49,
@@ -1378,12 +1378,12 @@ enum class MaterialType(
         combustionTempC = 1280f,
         burnRatePerTick = 0.12f,
         flameColorStyle = 4,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = false,
         baseColor = 0xFF292524.toInt(),
         accentColor = 0xFF57534E.toInt(),
-        description = "Lightweight dry carbon base powder for crafting combinations. Floats on water and glows as warm embers."
+        description = "Lightweight dry carbon base powder for crafting combinations. Floats on water, smolders slowly from exposed surfaces, and emits wispy smoke."
     ),
     OXIDISER_SALT(
         id = 51,
@@ -1430,12 +1430,12 @@ enum class MaterialType(
         combustionTempC = 1950f,
         burnRatePerTick = 0.45f,
         flameColorStyle = 8,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = true,
         baseColor = 0xFF94A3B8.toInt(),
         accentColor = 0xFFFDE047.toInt(),
-        description = "Celebratory fountain powder that sprays vivid colorful sparks instead of a single blast."
+        description = "Celebratory fountain powder that sprays vivid colorful sparks and light smoke instead of a single blast."
     ),
     IRON_OXIDE(
         id = 53,
@@ -1482,12 +1482,12 @@ enum class MaterialType(
         combustionTempC = 2750f,
         burnRatePerTick = 0.55f,
         flameColorStyle = 6,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = true,
         baseColor = 0xFF7C2D12.toInt(),
         accentColor = 0xFFCBD5E1.toInt(),
-        description = "High-heat exothermic blend (2,750°C). Needs Magnesium or Torch to ignite, then melts Steel & Basalt."
+        description = "High-heat exothermic blend (2,750°C). Needs Magnesium or Torch to ignite, emits sparks & smoke, and melts Steel & Basalt."
     ),
     FLASH_POWDER(
         id = 55,
@@ -1508,12 +1508,12 @@ enum class MaterialType(
         combustionTempC = 2550f,
         burnRatePerTick = 8.0f,
         flameColorStyle = 7,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = true,
         baseColor = 0xFFCBD5E1.toInt(),
         accentColor = 0xFFFEF9C3.toInt(),
-        description = "Magnesium + Oxidiser reactive mix. Emits a blinding white-gold flash and crisp shockwave pulse."
+        description = "Magnesium + Oxidiser reactive mix. Emits a bright white-gold flash, smoke puff, and crisp shockwave pulse."
     ),
     COPPER_SALT(
         id = 56,
@@ -1768,12 +1768,12 @@ enum class MaterialType(
         combustionTempC = 1620f,
         burnRatePerTick = 0.45f,
         flameColorStyle = 2,
-        producesSmoke = false,
+        producesSmoke = true,
         isRocketPropellant = false,
         isOxidizer = false,
         baseColor = 0xFFE2E8F0.toInt(),
         accentColor = 0xFFF472B6.toInt(),
-        description = "Lightest solid metal (0.53 g/cm³). Floats above oils & Water, reacting vigorously with crimson-magenta flames upon touching Water."
+        description = "Lightest solid metal powder (0.53 g/cm³). Floats above oils & Water, fizzing crimson-magenta flames upon touching Water."
     ),
     PHOSPHORUS(
         id = 66,
@@ -2138,6 +2138,110 @@ enum class MaterialType(
         baseColor = 0xFFF97316.toInt(),
         accentColor = 0xFFFEF08A.toInt(),
         description = "Liquid molten metal preserving its exact source element or alloy; solidifies back into the original metal upon cooling."
+    ),
+    SOLID_ALUMINUM(
+        id = 80,
+        displayName = "Solid Aluminum",
+        formula = "Al(s)",
+        category = MaterialCategory.ELEMENTS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 2.70f,
+        viscosity = 10,
+        specificHeat = 0.90f,
+        thermalConductivity = 0.88f,
+        defaultTempC = 22f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 660f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 0,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF94A3B8.toInt(),
+        accentColor = 0xFFE2E8F0.toInt(),
+        description = "Lightweight structural metallic solid (2.70 g/cm³). High 88% thermal conductivity; melts cleanly at 660°C into Molten Aluminum and cools back to Solid Aluminum."
+    ),
+    SOLID_SODIUM(
+        id = 81,
+        displayName = "Solid Sodium",
+        formula = "Na(s)",
+        category = MaterialCategory.ELEMENTS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 0.97f,
+        viscosity = 10,
+        specificHeat = 1.23f,
+        thermalConductivity = 0.72f,
+        defaultTempC = 22f,
+        flashPointC = 115f,
+        autoIgnitionC = 240f,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 1480f,
+        burnRatePerTick = 0.25f,
+        flameColorStyle = 6,
+        producesSmoke = true,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFFD6D3D1.toInt(),
+        accentColor = 0xFFFEF08A.toInt(),
+        description = "Solid reactive alkali metal block (0.97 g/cm³). Reacts violently with Water, Ice, Steam, or acids with golden shockwaves & sparks; melts at 98°C."
+    ),
+    SOLID_POTASSIUM(
+        id = 82,
+        displayName = "Solid Potassium",
+        formula = "K(s)",
+        category = MaterialCategory.ELEMENTS,
+        phase = PhaseState.SOLID,
+        miscibility = MiscibilityGroup.NONE,
+        density = 0.86f,
+        viscosity = 10,
+        specificHeat = 0.75f,
+        thermalConductivity = 0.68f,
+        defaultTempC = 22f,
+        flashPointC = 85f,
+        autoIgnitionC = 175f,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 1620f,
+        burnRatePerTick = 0.35f,
+        flameColorStyle = 2,
+        producesSmoke = true,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFFC4B5FD.toInt(),
+        accentColor = 0xFFF5F3FF.toInt(),
+        description = "Ultra-reactive silvery-lilac solid alkali metal (0.86 g/cm³). Erupts violently with lilac-violet flames on Water contact; melts at 63°C."
+    ),
+    RAD_PARTICLE(
+        id = 83,
+        displayName = "Radiation Particle",
+        formula = "α/β/γ",
+        category = MaterialCategory.THERMAL,
+        phase = PhaseState.GAS,
+        miscibility = MiscibilityGroup.NONE,
+        density = 0.0005f,
+        viscosity = 1,
+        specificHeat = 0.25f,
+        thermalConductivity = 0.60f,
+        defaultTempC = 450f,
+        flashPointC = null,
+        autoIgnitionC = null,
+        boilingPointC = null,
+        freezingPointC = null,
+        combustionTempC = 450f,
+        burnRatePerTick = 0f,
+        flameColorStyle = 8,
+        producesSmoke = false,
+        isRocketPropellant = false,
+        isOxidizer = false,
+        baseColor = 0xFF4ADE80.toInt(),
+        accentColor = 0xFF22D3EE.toInt(),
+        description = "High-energy ionizing radiation particle emitted by Uranium-235, Plutonium-239, and Radium-226; heats materials and is completely blocked by Lead Shield."
     );
 
     val isCustomSlot: Boolean get() = CustomFuelRegistry.isCustomId(id)
@@ -2237,7 +2341,7 @@ enum class MaterialType(
         }
 
         val paletteMaterials: List<MaterialType> = entries.filter {
-            it != EMPTY && it != STEAM && it != SMOKE && it != ROCKET_PLUME && it != CRYO_MIST && it != MOLTEN_TIN && it != TAP && it != MOLTEN_METAL
+            it != EMPTY && it != STEAM && it != SMOKE && it != ROCKET_PLUME && it != CRYO_MIST && it != MOLTEN_TIN && it != TAP && it != MOLTEN_METAL && it != RAD_PARTICLE
         }
 
         val pourableFluids: List<MaterialType> = entries.filter {
@@ -2251,7 +2355,7 @@ enum class MaterialType(
 }
 
 /**
- * ID-aware catalog supporting both built-in MaterialType enums (0..79) and unlimited dynamic CustomFuelSpec IDs (80..126).
+ * ID-aware catalog supporting both built-in MaterialType enums (0..83) and unlimited dynamic CustomFuelSpec IDs (88..126).
  */
 object MaterialCatalog {
     fun customSpec(id: Byte): CustomFuelSpec? =
