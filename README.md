@@ -20,8 +20,8 @@
 - **Probe**: Tap any cell to inspect its exact material, live temperature (`°C`), `Flameability XX/YY` (if flammable), and burning status.
 - **Tap (Yellow Tap Icon)**: Pick any fluid or powder and draw a yellow Tap valve that continuously releases that fluid or powder from itself until erased.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
-- **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 95-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
+- **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Corrosive Liquids`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
+- **All (Material Palette)**: Opens the full 102-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
 - **Quick Shortcuts Row (`Water`, `Wall`, `Flame`, `Mix`)**: Instant 1-tap shortcuts to `Water`, `Brick Wall`, `Flame`, and `Auto Powder Mix`, plus contextual **Color** / **Tune** buttons when `Solid Concrete` or `Exploder Block` is active.
 - **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the live chamber cleanly.
 
@@ -30,7 +30,8 @@
 - **Play / Pause & Speed**: Tap the speed chip (`1x` / `2x`) or long-press for `0.5x`, `1x`, `2x`, `3x`, `4x`. When paused, **Step 1 Frame** advances a single physics tick.
 - **Auto-Pour Fluids (mL)**: Dispense exact mL/L volumes of multiple liquids in **Pre-Blended** or **Sequential Drop** mode.
 - **Auto Powder Mix (Recipes & Custom Mixes)**: Select any of the 11 built-in recipes or tap **+ Custom Mix** to pick any dry powders, adjust exact **per-powder grain quantities**, scale batch totals (`20–1,200` grains), toggle **Blend & Craft** vs **Raw Ratio Grains**, and save or delete your own powder mixes.
-- **Custom Fluid Designer**: Customize Slots `A–D` or tap **+ New Fluid** to create additional live custom fluids (up to 27 simultaneous blends), pick a **Base Oil / Fluid** preset, tune exact **`Flameability XX/YY`** (`01–99`) sliders/steppers, density, viscosity, boiling/freezing/auto-ignition/peak/spawn temperatures, heat capacity, thermal conductivity, flame color (`0–8`), miscibility, smoke, oxidiser, and propellant properties.
+- **Custom Fluid Designer**: Customize Slots `A–D` or tap **+ New Fluid** to create additional live custom fluids (up to 25 simultaneous blends), pick a **Base Oil / Fluid** preset, tune exact **`Flameability XX/YY`** (`01–99`) sliders/steppers, density, viscosity, boiling/freezing/auto-ignition/peak/spawn temperatures, heat capacity, thermal conductivity, flame color (`0–8`), miscibility, smoke, oxidiser, and propellant properties.
+- **Fluides Script (Code Editor)**: Write declarative multi-block scripts (`@typ.Powder.`, `@typ.FluidMix.`, `@typ.Fluid.`, `@typ.Tap.`, `@typ.Solid.`) to define custom powder blends, tune fluids/oils, place yellow taps, or build solid/exploder blocks with live validation and persistent saved scripts.
 - **IR Thermal Vision**: Switches rendering to a live temperature heatmap (`-269°C` deep violet/blue up to `2,950°C+` white-hot).
 - **Phone Tilt Gravity**: Uses smoothed accelerometer vectors to rotate full 2D gravity toward any angle as you tilt your phone—liquids pour, powders slide, and hot gases/vapors rise strictly opposite the active gravity vector.
 - **Pages Manager / Rename & Edit / Main Menu**: Switch blueprints, edit ambient temperature/gravity, export `.fluds`, or return to the Main Menu without overwriting saved blueprints.
@@ -80,18 +81,18 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
    - **Acetylene Gas Flare (`Calcium Carbide` + Water)**: Dropping `Calcium Carbide` onto `Water`, `Heavy Brine`, or `Steam` immediately ignites hot golden acetylene flame jets and sparks.
    - **Pyrophoric White Phosphorus**: `White Phosphorus` (`P₄`) spontaneously auto-ignites in warm air above `34°C` with thick smoke, but stays safely inert submerged under `Water`.
    - **Hypergolic Ignition**: `Hydrazine` + (`Liquid Oxygen`, `Nitric Acid`, `Sulfuric Acid`, or `H₂O₂ Propellant`) ignites immediately on contact into supersonic `Rocket Exhaust`.
-   - **Acid Corrosion & Noble Metals**: `Nitric Acid` and `Sulfuric Acid` corrode reactive walls (`Basalt Wall`, `Steel Conductor`, `Solid Aluminum`), while `Sulfuric Acid` violently chars `Wood Plank`, `Paraffin Wax`, and `Solid Coal` into smoke and heats up on `Water` dilution (`Solid Gold`, `Solid Titanium`, `Lab Glass`, `Lead Shield`, and `Thermal Ceramic` resist acid tanks).
+   - **Corrosive Liquids & Natural Minerals**: `Hydrochloric Acid`, `Sulfuric Acid`, `Nitric Acid`, and `Citric Acid` each corrode reactive targets at distinct speeds and emit color-matched fizz bubbles (`HCl` fastest on aluminum/steel; `Sulfuric Acid` chars organics & `Tree Sap` and heats with `Water`; `Nitric Acid` oxidises copper/basalt; `Citric Acid` gently etches metal while fizzing vigorously on `Chalk`). `Solid Gold`, `Solid Titanium`, `Lab Glass`, `Lead Shield`, `Thermal Ceramic`, `Obsidian`, and `Indestructible` resist acids. Meanwhile, natural `Salt` dissolves into `Heavy Brine` and depresses `Ice` freezing down to `-12°C`, and `Clay` darkens when wet and kiln-bakes permanently into `Brick Wall` above `950°C`.
    - **H₂O₂ Decomposition**: `H₂O₂ Propellant` decomposes into hot `Steam` on `Steel Conductor` or heat (`≥ 140°C`).
-   - **Wet Powder Safety**: Touching `Water` or `Heavy Brine` puts out open fire and keeps `Blast Powder`, `Flash Powder`, `Sparkler Dust`, `Crimson Flare Dust`, `White Fountain Dust`, and `Dragon Breath Dust` completely inert while wet.
+   - **Wet Powder Safety & Superabsorbent Hydrogel**: Touching `Water` or `Heavy Brine` puts out open fire and keeps `Blast Powder`, `Flash Powder`, `Sparkler Dust`, `Crimson Flare Dust`, `White Fountain Dust`, and `Dragon Breath Dust` completely inert while wet. Meanwhile, `Polyacrylic` (SAP diaper/pad polymer) rapidly soaks up any non-molten liquid (`Water`, oils, solvents, acids, or custom fluids) and swells into cohesive half-solid `Polyacrylic Gel`.
    - **Flame Colorants (`Copper Salt` & `Strontium Salt`)**: `Copper Salt` tints nearby flames & fountains vivid emerald-cyan; `Strontium Salt` tints flames vivid ruby-crimson.
    - **Surface-Inward Powder Burning & Smoke**: Dry powders (`Charcoal Dust`, `Coal Dust`, `Wood Sawdust`, `Sulfur Powder`, metal dusts, and pyrotechnics) burn steadily inward only at exposed air/flame surfaces with localized ember glows and release wispy `Soot / Smoke`, rather than flashing or yellowing whole piles at once.
    - **Slow Top-Down Clean Oil Burning**: Hydrocarbon pools burn slowly, calmly, and strictly at air-exposed surfaces with clean flames (no oil gas or smoke buildup) unless mixed with an oxidiser.
 
 ---
 
-## 4. Complete Material Catalog (95 Built-In Selectable Items + 27 Custom Blend Slots & 9 Automatic States)
+## 4. Complete Material Catalog (102 Built-In Selectable Items + 25 Custom Blend Slots & 10 Automatic States)
 
-### Category 1: Fuels & Oils (18)
+### Category 1: Fuels & Oils (19)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns slowly top-down with clean orange-gold flame.
 - **Methanol** (`CH₃OH`) — `Flameability 18/25` — `ρ 0.79` • `AMPHIPHILIC` • Alcohol fuel; mixes with both water and oils, burns with a clean pale-blue flame.
 - **Crude Oil** (`CₙH₂ₙ₊₂`) — `Flameability 11/28` — `ρ 0.89` • `HYDROCARBON` • Heavy petroleum; mixes into lighter oils and burns slowly from top surface down.
@@ -110,8 +111,9 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Avgas 100LL** (`C₈H₁₈+`) — `Flameability 21/20` — `ρ 0.72` • `HYDROCARBON` • Ultra-light high-octane fuel; floats above kerosene and burns blue-gold.
 - **Acetone** (`C₃H₆O`) — `Flameability 27/23` — `ρ 0.78` • `AMPHIPHILIC` • Ultra-fluid amphiphilic solvent fuel; mixes with both water and oils, igniting crisply with cyan-blue flames.
 - **Mineral Oil** (`C₁₈H₃₈`) — `Flameability 17/39` — `ρ 0.85` • `HYDROCARBON` • Refined dielectric hydrocarbon oil; calm non-volatile insulator fluid floating cleanly on `Water`.
+- **Tree Sap** (`C₁₀H₁₆O`) — `Flameability 16/33` — `ρ 1.06` • `HYDROCARBON` • Sticky golden natural resin (`viscosity 7`); flows slowly, chars on `Sulfuric Acid` contact, and burns with warm amber flames.
 
-### Category 2: Base & Metal Powders (12)
+### Category 2: Base & Metal Powders (15)
 - **Silica Sand** (`SiO₂(p)`) — Non-flammable — `ρ 2.65` • Granular quartz; forms natural cones, sinks in water, fuses into `Lab Glass` at `1,450°C+`.
 - **Wood Sawdust** (`Cellulose`) — `Flameability 21/40` — `ρ 0.45` • Combustible wood dust; floats on water and leaves `Wood Ash` + smoke.
 - **Coal Dust** (`C(s)`) — `Flameability 10/44` — `ρ 1.35` • Dense carbon dust; sinks in water and sustains `1,380°C` ember combustion when dry.
@@ -124,16 +126,23 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Iron Filings** (`Fe(s)`) — `Flameability 24/53` — `ρ 4.20` • Dense metallic iron grains; showers branching golden sparkler trails in flame and crafts `Dragon Breath Dust`.
 - **Titanium Powder** (`Ti`) — `Flameability 30/48` — `ρ 2.65` • Pyrotechnic titanium metal grains; emits dazzling white-silver spark plumes and crafts `White Fountain Dust`.
 - **Strontium Salt** (`Sr(NO₃)₂`) — `Flameability 21/49` — `ρ 2.40` • Ruby-red flare oxidiser salt; tints flames vivid crimson and crafts `Crimson Flare Dust`.
+- **Clay** (`Al₂Si₂O₅`) — Non-flammable — `ρ 2.15` • Cohesive natural mineral clay; holds steep damp banks against `Water` and kiln-bakes into solid `Brick Wall` above `950°C`.
+- **Salt** (`NaCl`) — Non-flammable — `ρ 2.16` • Natural halite salt crystals; dissolves cleanly into `Water` forming `Heavy Brine` and melts adjacent `Ice` down to `-12°C`.
+- **Chalk** (`CaCO₃`) — Non-flammable — `ρ 2.71` • Porous limestone calcium carbonate powder; fizzes vigorously with CO₂ bubbles on contact with any acid.
 
-### Category 3: Oxidisers (8)
+### Category 3: Oxidisers (6)
 - **Hydrox (LH₂/LOX)** (`2H₂ + O₂`) — `Flameability 52/02` — `ρ 0.35` • `CRYOGEN` • Self-oxidising cryogenic propellant (`-190°C`); detonates into white-cyan `Rocket Exhaust`.
 - **Liquid Oxygen** (`LOX (O₂)`) — Non-flammable (Oxidiser) — `ρ 1.14` • `CRYOGEN` • Cryogenic oxidiser (`-183°C`); sinks under oils & water and supercharges combustion.
 - **H₂O₂ Propellant** (`90% H₂O₂`) — Non-flammable (Oxidiser) — `ρ 1.45` • `AQUEOUS` • Monopropellant; decomposes into hot `Steam` on `Steel` or heat (`140°C+`).
 - **Nitromethane** (`CH₃NO₂`) — `Flameability 23/27` — `ρ 1.14` • `HYDROCARBON` • Self-oxidising fuel; burns intensely (`1,850°C`) even inside sealed chambers.
-- **Nitric Acid** (`HNO₃`) — Non-flammable (Oxidiser) — `ρ 1.51` • `AQUEOUS` • Hypergolic oxidiser; ignites `Hydrazine` on contact and slowly corrodes `Basalt`/`Steel`.
-- **Sulfuric Acid** (`H₂SO₄`) — Non-flammable (Oxidiser) — `ρ 1.84` • `AQUEOUS` • Heavy dehydrating acid; chars `Wood Plank`, `Paraffin Wax` & `Solid Coal` into smoke, dissolves steel/aluminum, and heats violently with `Water` (`Solid Gold` immune).
 - **Oxidiser Salt** (`OX-Salt`) — Non-flammable (Oxidiser) — `ρ 2.11` • Crystalline oxidiser powder; boosts adjacent powder burn rate and crafts reactive blends.
 - **Iron Oxide Dust** (`Fe₂O₃`) — Non-flammable (Oxidiser) — `ρ 5.24` • Heavy rust-red oxide powder; pairs with `Aluminum Dust` or `Titanium Powder` to craft `Thermite Powder`.
+
+### Category 3B: Corrosive Liquids (4)
+- **Nitric Acid** (`HNO₃`) — Non-flammable (Oxidiser) — `ρ 1.51` • `AQUEOUS` • Fuming hypergolic oxidising acid; ignites `Hydrazine`, oxidises `Copper`/`Steel`/`Basalt`, and fizzes `Chalk`.
+- **Sulfuric Acid** (`H₂SO₄`) — Non-flammable (Oxidiser) — `ρ 1.84` • `AQUEOUS` • Heavy dehydrating acid; chars `Wood Plank`, `Paraffin Wax`, `Tree Sap` & `Solid Coal` into smoke, dissolves metals, and heats violently on `Water` dilution (`Solid Gold` immune).
+- **Hydrochloric Acid** (`HCl`) — Non-flammable — `ρ 1.18` • `AQUEOUS` • Strong mineral acid; rapidly dissolves reactive metals (`Aluminum`, `Steel`, `Gallium`) with vigorous H₂ fizzing and effervesces briskly on `Chalk`, while sparing stone and organics.
+- **Citric Acid** (`C₆H₈O₇`) — Non-flammable — `ρ 1.24` • `AQUEOUS` • Mild organic citrus acid; fizzes briskly with CO₂ bubbles on `Chalk` while gently etching reactive metals and leaving stone, glass, and organics untouched.
 
 ### Category 4: Coolants & Heavy Fluids (8)
 - **Water** (`H₂O`) — Non-flammable — `ρ 1.00` • `AQUEOUS` • High heat capacity coolant; freezes at `0°C`, releases subtle ambient vapor, boils at `100°C`, extinguishes fire, wets powders inert.
@@ -145,7 +154,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Liquid Gallium** (`Ga(l)`) — Non-flammable — `ρ 6.09` • `METAL` • Mirror-silver liquid metal molten at hand warmth (`34°C`); freezes back into `Solid Gallium` below `28°C`.
 - **Heavy Brine** (`NaCl(aq)`) — Non-flammable — `ρ 1.21` • `AQUEOUS` • Dense salt-saturated coolant; sinks beneath freshwater, resists freezing to `-21°C`, and triggers alkali water blasts.
 
-### Category 5: Reactive & Craft Powders (9)
+### Category 5: Reactive & Craft Powders (10)
 - **Blast Powder** (`Ox+C+S`) — `Flameability 93/40` — `ρ 1.70` • Fast-burning powder; emits a localized radial shockwave & sparks when dry (inert when wet).
 - **Sparkler Dust** (`Ox+Al+Mg`) — `Flameability 24/40` — `ρ 2.05` • Fountain powder; sprays colorful ballistic sparks instead of blasting (inert when wet).
 - **Thermite Powder** (`Al+Fe₂O₃`) — `Flameability 27/92` — `ρ 3.80` • Extreme `2,750°C` exothermic blend; requires `Magnesium` or `Igniter Torch` to start, melts `Steel`/`Basalt` and fuses `Sand`.
@@ -155,8 +164,9 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Crimson Flare Dust** (`Sr·Mg·OX`) — `Flameability 27/38` — `ρ 2.15` • Crafted ruby flare mix (`Strontium Salt` + `Magnesium` + `Oxidiser`); sustains intense crimson flame & spark jets.
 - **White Fountain Dust** (`Ti·Al·OX`) — `Flameability 29/40` — `ρ 2.30` • Crafted silver-white fountain mix (`Titanium` + `Aluminum` + `Oxidiser`); fires dazzling white spark plumes upward.
 - **Dragon Breath Dust** (`Fe·C·OX`) — `Flameability 26/39` — `ρ 2.45` • Crafted crackling gold-ember mix (`Iron Filings` + `Charcoal` + `Oxidiser`); showers cascading golden sparks & glowing embers.
+- **Polyacrylic** (`(C₃H₃NaO₂)ₙ`) — `Flameability 14/48` — `ρ 0.75` • Superabsorbent polymer (SAP) used in diapers & pads; rapidly soaks up any non-molten liquid (`Water`, oils, fuels, solvents, acids) and swells into cohesive half-solid `Polyacrylic Gel`.
 
-### Category 6: Custom Fuels (4 Default + Up to 27 Live Blends)
+### Category 6: Custom Fuels (4 Default + Up to 25 Live Blends)
 Default specs before customization (live `Flameability XX/YY` updates automatically when edited in **Custom Fuel Designer**):
 - **Custom Blend A** (`Mix-A`) — `Flameability 17/27` — `ρ 0.78` • `HYDROCARBON`
 - **Custom Blend B** (`Mix-B`) — `Flameability 15/28` — `ρ 0.85` • `AMPHIPHILIC`
@@ -205,7 +215,7 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Lithium** (`Li`) — `Flameability 24/40` — `ρ 0.53` • Lightest solid metal; floats high on oils & `Water`, fizzing crimson-magenta flames upon touching Water.
 - **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
 
-### Automatic & Tool-Placed Simulation States (9 Non-Palette States)
+### Automatic & Tool-Placed Simulation States (10 Non-Palette States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
 - **Steam** (`H₂O(g)`): Rising water vapor (including gentle ambient surface mist) that condenses back into falling `Water` below `96°C`.
 - **Molten Metal** (`M(l)`): Liquid molten metal (`Steel`, `Copper`, `Lead`, `Solid Gold`, `Solid Titanium`, `Uranium`, `Plutonium`, `Radium`, `Solid Aluminum`, `Aluminum Dust`, `Magnesium Grain`, `Solid Sodium`, `Solid Potassium`, `Sodium`, `Lithium`) preserving its exact source metal and cooling straight back into that original metal.
@@ -215,6 +225,7 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Cryo Vapor** (`Cold Gas`): Chilled mist drifting from `Dry Ice`, `LN₂`, `LOX`, and `Superfluid Helium`.
 - **Fluid/Powder Tap** (`Tap`): Yellow valve block placed by the **Tap** tool that continuously emits its assigned fluid or powder.
 - **Radiation Particle** (`α/β/γ`): High-energy straight-line ionizing particle emitted by `Uranium-235`, `Plutonium-239`, and `Radium-226`; heats matter on contact and is 100% absorbed by `Lead Shield`.
+- **Polyacrylic Gel** (`SAP·Gel`): Swollen half-solid hydrogel formed automatically when `Polyacrylic` soaks `Water`, oils, or other liquids; holds a cohesive semi-solid barrier tinted by the soaked liquid.
 
 ---
 
@@ -244,3 +255,52 @@ When base powders settle together dry (with **Blend & Craft** active or poured t
 - **Emerald & Crimson Fountains**: Pour `Sparkler Dust` or `White Fountain Dust` into a wide shallow `Basalt Wall` tray, dust a rim of `Copper Salt` or `Strontium Salt` on top, and touch one corner with `Flame` for vivid emerald or ruby spark plumes.
 - **Nuclear Steam Reactor**: Build a `Lead Shield` outer shell with a `Steel Conductor` inner heat-exchanger tank filled with `Water`. Drop a cluster of `Uranium-235` or `Plutonium-239` in the core chamber—watch critical fission boil the upper tank to `Steam` while `Lead Shield` keeps stray radiation contained!
 - **9-Layer Density Tower**: Build a tall `Lab Glass` column and pour `Liquid Mercury`, `Liquid Gallium`, `Sulfuric Acid`, `Glycerin`, `Heavy Brine`, `Water`, `Crude Oil`, `Kerosene`, `Petrol`, `Liquid Propane`, and `Charcoal Dust` (or use **Auto-Pour Fluids** in Sequential Drop mode) to watch every layer sort cleanly by density.
+
+---
+
+## 7. Fluides Script Code Editor Syntax & Reference
+
+Open **3-Dot Menu → Fluides Script (Code Editor)** to author, save, and run declarative scripts. Your current script draft and saved scripts persist automatically across sheet closes and app restarts until manually reset or deleted.
+
+### Block Structure & Comments
+Every script consists of one or more blocks opened by `@typ.<Type>.` and closed by `@.fluides`. Inline comments start with `//`:
+- **Supported `@typ.` Block Types**:
+  - `@typ.Powder.` — Creates and saves a custom powder mix (and optionally auto-pours grains into the chamber).
+  - `@typ.FluidMix.` (aliases `@typ.AutoPour.`, `@typ.LiquidMix.`) — Queues multi-liquid **Auto-Pour (mL)** batches.
+  - `@typ.Fluid.` (aliases `@typ.Liquid.`, `@typ.Fuel.`, `@typ.CustomFluid.`) — Creates or updates a live custom fluid slot with full thermodynamic controls and optionally pours it.
+  - `@typ.Tap.` — Places a yellow emitter tap for any fluid or powder at `@pos:(x,y)`.
+  - `@typ.Solid.` (aliases `@typ.Block.`, `@typ.Wall.`, `@typ.Scene.`) — Paints solids/walls/exploders and applies Concrete color or Exploder tuning.
+
+### Units & Ingredient Recipes (`@maker{...}`)
+- `@maker{item_key(qty), item_key2(qty)}%` — Percentage ratios (`%` unit scales ingredients cleanly to batch size).
+- `@maker{item_key(qty), item_key2(qty)}g` — Exact grain/gram quantities (`g` unit dispenses exact particle counts).
+- `@maker{item_key(qty), item_key2(qty)}ml` — Milliliter volume ratios for liquid `@typ.FluidMix.` batches.
+- Common keys match material names with underscores: e.g. `aluminium_dust`, `magnesium_grain`, `sand`, `clay`, `salt`, `chalk`, `oxidiser_salt`, `charcoal_dust`, `sulfur_powder`, `iron_oxide`, `iron_filings`, `titanium_powder`, `copper_salt`, `strontium_salt`, `polyacrylic`, `kerosene`, `tree_sap`, `petrol`, `diesel`, `methanol`, `water`, `hydrochloric_acid`, `citric_acid`, `sulfuric_acid`, `nitric_acid`, `lox`, `hydrazine`, `concrete`, `brick`, `plank`, `exploder`, `indestructible`, `solid_sodium`.
+
+### Supported Directives (`@key:value`)
+- **Identity & Visuals**: `@name:(Label)`, `@formula:(F)`, `@color:#RRGGBB`, `@accent:#RRGGBB`, `@base:<material_key>`
+- **Combustion & Thermodynamics (`@typ.Fluid.` / `@typ.Powder.`)**: `@flameability:XX/YY`, `@flammable:true|false`, `@density:0.82`, `@viscosity:1..10`, `@boil:180`, `@freeze:-40`, `@flash:20`, `@ignite:210`, `@burn_temp:1650`, `@temp:22`, `@heat_cap:2.1`, `@cond:0.25`
+- **Chemistry & Flame Style**: `@flame_color:amber|blue|magenta|cyan|crimson|blue_gold|yellow|white|emerald` (or `0..8`), `@miscibility:hydrocarbon|aqueous|amphiphilic|metal|none`, `@oxidiser:true|false`, `@smoke:true|false`, `@propellant:true|false`
+- **Execution, Placement & Block Config**: `@mode:craft|raw|blended|sequential`, `@craft:true|false`, `@save:true|false`, `@spawn:true|false`, `@amount:240` (grains or mL), `@pos:(x,y)` (`x: 0..161`, `y: 0..263`), `@radius:4`, `@power:1..10` (Exploder), `@sensitivity:1..10` (Exploder)
+
+### Runnable Script Examples
+```text
+@typ.Powder.
+@name:(Test Pwdr)
+@color:#EAB308
+@maker{aluminium_dust(45), magnesium_grain(5), sand(50)}% // % or g for percentage and grams unit
+@.fluides
+```
+
+```text
+@typ.Fluid.
+@name:(Hyper Blue Jet)
+@formula:(HBJ-9)
+@base:kerosene
+@color:#06B6D4
+@flameability:18/22
+@flame_color:cyan
+@spawn:true
+@amount:6000
+@.fluides
+```

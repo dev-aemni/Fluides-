@@ -67,7 +67,7 @@ object FlameabilityMath {
 object CustomFuelRegistry {
     private const val PREFS_NAME = "fluides_custom_fuels"
     private const val KEY_SPECS = "custom_fuel_specs_json"
-    const val FIRST_DYNAMIC_SLOT_ID = 104
+    const val FIRST_DYNAMIC_SLOT_ID = 116
     const val MAX_DYNAMIC_SLOT_ID = 126
 
     @Volatile

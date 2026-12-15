@@ -80,6 +80,7 @@ fun MaterialPaletteSheet(
             MaterialCategory.POWDERS_REACTIVE,
             MaterialCategory.FUELS,
             MaterialCategory.OXIDISERS,
+            MaterialCategory.CORROSIVE_LIQUIDS,
             MaterialCategory.COOLANTS,
             MaterialCategory.CUSTOM_FUELS,
             MaterialCategory.THERMAL,

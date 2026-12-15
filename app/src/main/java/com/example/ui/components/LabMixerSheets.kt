@@ -77,12 +77,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.simulation.AutoPourDraft
+import com.example.simulation.AutoPourDraftEntry
+import com.example.simulation.CustomFuelDraft
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
 import com.example.simulation.FlameabilityMath
 import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
 import com.example.simulation.MiscibilityGroup
+import com.example.simulation.PowderMixDraft
 import com.example.simulation.PowderRecipe
 import com.example.simulation.PowderRecipeRegistry
 import java.util.Locale
@@ -99,18 +103,27 @@ data class AutoPourItem(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AutoPourMixSheet(
+    draft: AutoPourDraft,
+    onDraftChange: (AutoPourDraft) -> Unit,
+    onResetDraft: () -> Unit = {},
     onStartAutoPour: (items: List<AutoPourItem>, preBlended: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val items = remember {
-        mutableStateListOf(
-            AutoPourItem(MaterialType.KEROSENE, 15000),
-            AutoPourItem(MaterialType.PETROL, 15000)
+    val items = remember(draft.items) {
+        draft.items.map { AutoPourItem(it.materialId, it.amountMl) }
+    }
+    val preBlended = draft.preBlended
+    var showAddPicker by remember { mutableStateOf(false) }
+
+    fun updateDraftItems(nextItems: List<AutoPourItem>, nextPreBlended: Boolean = preBlended) {
+        onDraftChange(
+            AutoPourDraft(
+                items = nextItems.map { AutoPourDraftEntry(it.materialId, it.amountMl) },
+                preBlended = nextPreBlended
+            )
         )
     }
-    var preBlended by remember { mutableStateOf(true) }
-    var showAddPicker by remember { mutableStateOf(false) }
 
     val totalMl = items.sumOf { it.amountMl }
     val estimatedCells = items.sumOf { ((it.amountMl / 1000f) * 4.5f).roundToInt().coerceAtLeast(1) }
@@ -142,9 +155,21 @@ fun AutoPourMixSheet(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
-                        text = "Set exact mL per fluid — drops from the top vacuum and mixes.",
+                        text = "Set exact mL per fluid — work stays saved until reset.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onResetDraft,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("reset_autopour_draft_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = "Reset Auto-Pour list",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -152,7 +177,7 @@ fun AutoPourMixSheet(
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = preBlended,
-                    onClick = { preBlended = true },
+                    onClick = { updateDraftItems(items, nextPreBlended = true) },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     modifier = Modifier.testTag("autopour_mode_blended")
                 ) {
@@ -160,7 +185,7 @@ fun AutoPourMixSheet(
                 }
                 SegmentedButton(
                     selected = !preBlended,
-                    onClick = { preBlended = false },
+                    onClick = { updateDraftItems(items, nextPreBlended = false) },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     modifier = Modifier.testTag("autopour_mode_sequential")
                 ) {
@@ -229,7 +254,10 @@ fun AutoPourMixSheet(
                                 }
                                 if (items.size > 1) {
                                     IconButton(
-                                        onClick = { items.removeAt(index) },
+                                        onClick = {
+                                            val next = items.toMutableList().apply { removeAt(index) }
+                                            updateDraftItems(next)
+                                        },
                                         modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
@@ -245,7 +273,8 @@ fun AutoPourMixSheet(
                                 value = item.amountMl.toFloat(),
                                 onValueChange = { v ->
                                     val snapped = ((v / 250f).roundToInt() * 250).coerceIn(250, 60000)
-                                    items[index] = item.copy(amountMl = snapped)
+                                    val next = items.toMutableList().apply { this[index] = item.copy(amountMl = snapped) }
+                                    updateDraftItems(next)
                                 },
                                 valueRange = 250f..60000f
                             )
@@ -263,7 +292,10 @@ fun AutoPourMixSheet(
                                 ).forEach { (presetMl, label) ->
                                     FilterChip(
                                         selected = item.amountMl == presetMl,
-                                        onClick = { items[index] = item.copy(amountMl = presetMl) },
+                                        onClick = {
+                                            val next = items.toMutableList().apply { this[index] = item.copy(amountMl = presetMl) }
+                                            updateDraftItems(next)
+                                        },
                                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                                     )
                                 }
@@ -290,7 +322,7 @@ fun AutoPourMixSheet(
                         FilterChip(
                             selected = false,
                             onClick = {
-                                items.add(AutoPourItem(id, 10000))
+                                updateDraftItems(items + AutoPourItem(id, 10000))
                                 showAddPicker = false
                             },
                             leadingIcon = {
@@ -362,8 +394,10 @@ fun AutoPourMixSheet(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CustomFuelDesignerSheet(
-    initialSlotId: Byte? = null,
+    draft: CustomFuelDraft,
     specs: List<CustomFuelSpec> = CustomFuelRegistry.getAllSpecs(),
+    onDraftChange: (CustomFuelDraft) -> Unit,
+    onResetDraft: () -> Unit = {},
     onSaveCustomFuel: (spec: CustomFuelSpec, saveAsNew: Boolean) -> Unit,
     onDeleteCustomFuel: (slotId: Byte) -> Unit = {},
     onResetLegacySlots: () -> Unit = {},
@@ -373,97 +407,65 @@ fun CustomFuelDesignerSheet(
     val availableSpecs = specs.ifEmpty { CustomFuelRegistry.getAllSpecs() }
     val nextFreeSlot = remember(availableSpecs) { CustomFuelRegistry.allocateNextSlotId() }
 
-    var activeSlotId by remember(initialSlotId) {
-        mutableIntStateOf((initialSlotId ?: availableSpecs.first().slotId).toInt())
-    }
-    var creatingNew by remember { mutableStateOf(false) }
+    val activeSlotId = draft.activeSlotId.toInt()
+    val creatingNew = draft.creatingNew
+    val s = draft.spec
 
-    val loadedSpec = remember(activeSlotId, availableSpecs) {
-        availableSpecs.firstOrNull { it.slotId.toInt() == activeSlotId } ?: availableSpecs.first()
-    }
+    val name = s.name
+    val formula = s.formula
+    val baseColor = s.baseColor
+    val accentColor = s.accentColor
+    val density = s.density
+    val viscosity = s.viscosity.coerceIn(1, 10)
+    val isFlammable = s.isFlammable
+    val flameXX = FlameabilityMath.burnXX(s.burnRatePerTick, s.isFlammable) ?: 20
+    val flameYY = FlameabilityMath.heatYY(s.flashPointC, s.burnRatePerTick, s.isFlammable) ?: 28
+    val flashPointC = s.flashPointC
+    val burnRate = s.burnRatePerTick
+    val autoIgnitionC = s.autoIgnitionC
+    val boilingPointC = s.boilingPointC
+    val freezingPointC = s.freezingPointC ?: -40f
+    val combustionTempC = s.combustionTempC
+    val defaultTempC = s.defaultTempC
+    val specificHeat = s.specificHeat
+    val thermalConductivity = s.thermalConductivity
+    val flameStyle = s.flameColorStyle.toInt()
+    val miscibility = s.miscibility
+    val producesSmoke = s.producesSmoke
+    val isOxidizer = s.isOxidizer
+    val isRocketPropellant = s.isRocketPropellant
+    val baseMaterialName = s.baseMaterialName
 
-    var name by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.name) }
-    var formula by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.formula) }
-    var baseColor by remember(activeSlotId, creatingNew) { mutableIntStateOf(loadedSpec.baseColor) }
-    var accentColor by remember(activeSlotId, creatingNew) { mutableIntStateOf(loadedSpec.accentColor) }
-    var density by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.density) }
-    var viscosity by remember(activeSlotId, creatingNew) { mutableIntStateOf(loadedSpec.viscosity) }
-    var isFlammable by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.isFlammable) }
-    var flameXX by remember(activeSlotId, creatingNew) {
-        mutableIntStateOf(FlameabilityMath.burnXX(loadedSpec.burnRatePerTick, loadedSpec.isFlammable) ?: 20)
-    }
-    var flameYY by remember(activeSlotId, creatingNew) {
-        mutableIntStateOf(FlameabilityMath.heatYY(loadedSpec.flashPointC, loadedSpec.burnRatePerTick, loadedSpec.isFlammable) ?: 28)
-    }
-    var flashPointC by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.flashPointC) }
-    var burnRate by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.burnRatePerTick) }
-    var autoIgnitionC by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.autoIgnitionC) }
-    var boilingPointC by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.boilingPointC) }
-    var freezingPointC by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.freezingPointC ?: -40f) }
-    var combustionTempC by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.combustionTempC) }
-    var defaultTempC by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.defaultTempC) }
-    var specificHeat by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.specificHeat) }
-    var thermalConductivity by remember(activeSlotId, creatingNew) { mutableFloatStateOf(loadedSpec.thermalConductivity) }
-    var flameStyle by remember(activeSlotId, creatingNew) { mutableIntStateOf(loadedSpec.flameColorStyle.toInt()) }
-    var miscibility by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.miscibility) }
-    var producesSmoke by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.producesSmoke) }
-    var isOxidizer by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.isOxidizer) }
-    var isRocketPropellant by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.isRocketPropellant) }
-    var baseMaterialName by remember(activeSlotId, creatingNew) { mutableStateOf(loadedSpec.baseMaterialName) }
-
-    fun applyTemplate(template: CustomFuelSpec) {
-        name = template.name
-        formula = template.formula
-        baseColor = template.baseColor
-        accentColor = template.accentColor
-        density = template.density
-        viscosity = template.viscosity.coerceIn(1, 10)
-        isFlammable = template.isFlammable
-        burnRate = template.burnRatePerTick
-        flashPointC = template.flashPointC
-        flameXX = FlameabilityMath.burnXX(template.burnRatePerTick, template.isFlammable) ?: 20
-        flameYY = FlameabilityMath.heatYY(template.flashPointC, template.burnRatePerTick, template.isFlammable) ?: 28
-        autoIgnitionC = template.autoIgnitionC
-        boilingPointC = template.boilingPointC
-        freezingPointC = template.freezingPointC ?: -40f
-        combustionTempC = template.combustionTempC
-        defaultTempC = template.defaultTempC
-        specificHeat = template.specificHeat
-        thermalConductivity = template.thermalConductivity
-        flameStyle = template.flameColorStyle.toInt()
-        miscibility = template.miscibility
-        producesSmoke = template.producesSmoke
-        isOxidizer = template.isOxidizer
-        isRocketPropellant = template.isRocketPropellant
-        baseMaterialName = template.baseMaterialName
+    fun updateSpec(transform: CustomFuelSpec.() -> CustomFuelSpec) {
+        onDraftChange(draft.copy(spec = draft.spec.transform()))
     }
 
     fun updateBurnXX(newXX: Int) {
         val clamped = newXX.coerceIn(1, 99)
-        flameXX = clamped
-        burnRate = FlameabilityMath.burnRateForXX(clamped)
+        val newRate = FlameabilityMath.burnRateForXX(clamped)
+        updateSpec { copy(isFlammable = true, burnRatePerTick = newRate) }
     }
 
     fun updateHeatYY(newYY: Int) {
         val clamped = newYY.coerceIn(1, 99)
-        flameYY = clamped
-        flashPointC = FlameabilityMath.flashPointForYY(clamped)
-        if (autoIgnitionC < flashPointC + 40f) {
-            autoIgnitionC = (flashPointC + 120f).coerceIn(-150f, 1100f)
+        val newFlash = FlameabilityMath.flashPointForYY(clamped)
+        val newAuto = if (s.autoIgnitionC < newFlash + 40f) {
+            (newFlash + 120f).coerceIn(-150f, 1100f)
+        } else {
+            s.autoIgnitionC
         }
+        updateSpec { copy(flashPointC = newFlash, autoIgnitionC = newAuto) }
     }
 
     fun buildSpecForTarget(targetSlotId: Byte): CustomFuelSpec {
-        val finalName = name.trim().ifBlank { "Custom Fluid" }
-        val finalFormula = formula.trim().ifBlank { "Custom" }
+        val finalName = s.name.trim().ifBlank { "Custom Fluid" }
+        val finalFormula = s.formula.trim().ifBlank { "Custom" }
         val finalBurn = if (isFlammable) FlameabilityMath.burnRateForXX(flameXX) else 0f
         val finalFlash = FlameabilityMath.flashPointForYY(flameYY)
-        return CustomFuelSpec(
+        return s.copy(
             slotId = targetSlotId,
             name = finalName,
             formula = finalFormula,
-            baseColor = baseColor,
-            accentColor = accentColor,
             density = density.coerceIn(0.12f, 14.0f),
             viscosity = viscosity.coerceIn(1, 10),
             flashPointC = finalFlash,
@@ -472,17 +474,11 @@ fun CustomFuelDesignerSheet(
             combustionTempC = combustionTempC.coerceIn(500f, 3200f),
             burnRatePerTick = finalBurn,
             flameColorStyle = flameStyle.toByte(),
-            miscibility = miscibility,
-            producesSmoke = producesSmoke,
-            isOxidizer = isOxidizer,
             isCustomized = true,
-            isFlammable = isFlammable,
             defaultTempC = defaultTempC.coerceIn(-269f, 1200f),
             specificHeat = specificHeat.coerceIn(0.1f, 6.0f),
             thermalConductivity = thermalConductivity.coerceIn(0.02f, 0.98f),
-            freezingPointC = freezingPointC.coerceIn(-270f, 500f),
-            isRocketPropellant = isRocketPropellant,
-            baseMaterialName = baseMaterialName
+            freezingPointC = freezingPointC.coerceIn(-270f, 500f)
         )
     }
 
@@ -576,7 +572,7 @@ fun CustomFuelDesignerSheet(
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "Unlimited custom fluids (${availableSpecs.size}/27 live) • pick a base oil & tune Flameability XX/YY.",
+                            text = "Unlimited custom fluids (${availableSpecs.size}/27 live) • draft stays saved until reset.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -587,7 +583,6 @@ fun CustomFuelDesignerSheet(
                         onClick = {
                             val delId = activeSlotId.toByte()
                             onDeleteCustomFuel(delId)
-                            activeSlotId = 43
                         },
                         modifier = Modifier
                             .size(48.dp)
@@ -599,17 +594,20 @@ fun CustomFuelDesignerSheet(
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
-                } else if (!creatingNew && activeSlotId in 43..46) {
+                } else {
                     IconButton(
                         onClick = {
-                            onResetLegacySlots()
-                            creatingNew = false
+                            if (!creatingNew && activeSlotId in 43..46) {
+                                onResetLegacySlots()
+                            } else {
+                                onResetDraft()
+                            }
                         },
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.RestartAlt,
-                            contentDescription = "Reset Blends A-D",
+                            contentDescription = "Reset Custom Fluid draft",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -626,14 +624,19 @@ fun CustomFuelDesignerSheet(
                         FilterChip(
                             selected = creatingNew,
                             onClick = {
-                                creatingNew = true
                                 val nextNum = availableSpecs.size + 1
                                 val cloneTemplate = CustomFuelRegistry.specFromBaseMaterial(
                                     baseMatId = MaterialType.KEROSENE.id,
                                     targetSlotId = nextFreeSlot,
                                     customName = "Custom Fluid #$nextNum"
                                 )
-                                applyTemplate(cloneTemplate)
+                                onDraftChange(
+                                    CustomFuelDraft(
+                                        activeSlotId = nextFreeSlot,
+                                        creatingNew = true,
+                                        spec = cloneTemplate
+                                    )
+                                )
                             },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -651,8 +654,13 @@ fun CustomFuelDesignerSheet(
                     FilterChip(
                         selected = isSelected,
                         onClick = {
-                            creatingNew = false
-                            activeSlotId = spec.slotId.toInt()
+                            onDraftChange(
+                                CustomFuelDraft(
+                                    activeSlotId = spec.slotId,
+                                    creatingNew = false,
+                                    spec = spec
+                                )
+                            )
                         },
                         leadingIcon = {
                             Box(
@@ -695,7 +703,7 @@ fun CustomFuelDesignerSheet(
                             val targetSlot = if (creatingNew) (nextFreeSlot ?: activeSlotId.toByte()) else activeSlotId.toByte()
                             val suffixName = if (creatingNew) "$baseShort Custom" else name
                             val template = CustomFuelRegistry.specFromBaseMaterial(baseMat.id, targetSlot, suffixName)
-                            applyTemplate(template)
+                            onDraftChange(draft.copy(spec = template))
                         },
                         leadingIcon = {
                             Box(
@@ -720,7 +728,7 @@ fun CustomFuelDesignerSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.take(24) },
+                    onValueChange = { next -> updateSpec { copy(name = next.take(24)) } },
                     label = { Text("Fluid Name") },
                     singleLine = true,
                     modifier = Modifier
@@ -729,7 +737,7 @@ fun CustomFuelDesignerSheet(
                 )
                 OutlinedTextField(
                     value = formula,
-                    onValueChange = { formula = it.take(12) },
+                    onValueChange = { next -> updateSpec { copy(formula = next.take(12)) } },
                     label = { Text("Formula") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -785,10 +793,13 @@ fun CustomFuelDesignerSheet(
                         Switch(
                             checked = isFlammable,
                             onCheckedChange = { enabled ->
-                                isFlammable = enabled
-                                if (enabled && burnRate <= 0f) {
-                                    updateBurnXX(flameXX.coerceIn(1, 99))
-                                    updateHeatYY(flameYY.coerceIn(1, 99))
+                                updateSpec {
+                                    val rate = if (enabled && burnRatePerTick <= 0f) {
+                                        FlameabilityMath.burnRateForXX(flameXX.coerceIn(1, 99))
+                                    } else {
+                                        burnRatePerTick
+                                    }
+                                    copy(isFlammable = enabled, burnRatePerTick = rate)
                                 }
                             },
                             modifier = Modifier.testTag("custom_fuel_flammable_switch")
@@ -878,8 +889,7 @@ fun CustomFuelDesignerSheet(
                                 shape = CircleShape
                             )
                             .clickable {
-                                baseColor = base
-                                accentColor = accent
+                                updateSpec { copy(baseColor = base, accentColor = accent) }
                             }
                     ) {
                         if (active) {
@@ -903,7 +913,7 @@ fun CustomFuelDesignerSheet(
                     flameOptions.forEach { (styleId, label) ->
                         FilterChip(
                             selected = flameStyle == styleId,
-                            onClick = { flameStyle = styleId },
+                            onClick = { updateSpec { copy(flameColorStyle = styleId.toByte()) } },
                             label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
@@ -918,7 +928,7 @@ fun CustomFuelDesignerSheet(
             )
             Slider(
                 value = density.coerceIn(0.12f, 14.0f),
-                onValueChange = { density = (it * 20f).roundToInt() / 20f },
+                onValueChange = { v -> updateSpec { copy(density = (v * 20f).roundToInt() / 20f) } },
                 valueRange = 0.12f..14.00f
             )
             FlowRow(
@@ -935,7 +945,7 @@ fun CustomFuelDesignerSheet(
                 ).forEach { (d, lbl) ->
                     FilterChip(
                         selected = kotlin.math.abs(density - d) < 0.04f,
-                        onClick = { density = d },
+                        onClick = { updateSpec { copy(density = d) } },
                         label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
@@ -947,7 +957,7 @@ fun CustomFuelDesignerSheet(
             )
             Slider(
                 value = viscosity.toFloat(),
-                onValueChange = { viscosity = it.roundToInt().coerceIn(1, 10) },
+                onValueChange = { v -> updateSpec { copy(viscosity = v.roundToInt().coerceIn(1, 10)) } },
                 valueRange = 1f..10f,
                 steps = 8
             )
@@ -958,12 +968,12 @@ fun CustomFuelDesignerSheet(
             )
             Slider(
                 value = boilingPointC.coerceIn(-180f, 900f),
-                onValueChange = { boilingPointC = ((it / 5f).roundToInt() * 5f) },
+                onValueChange = { v -> updateSpec { copy(boilingPointC = ((v / 5f).roundToInt() * 5f)) } },
                 valueRange = -180f..900f
             )
             Slider(
                 value = freezingPointC.coerceIn(-220f, 250f),
-                onValueChange = { freezingPointC = ((it / 5f).roundToInt() * 5f) },
+                onValueChange = { v -> updateSpec { copy(freezingPointC = ((v / 5f).roundToInt() * 5f)) } },
                 valueRange = -220f..250f
             )
 
@@ -974,12 +984,12 @@ fun CustomFuelDesignerSheet(
                 )
                 Slider(
                     value = autoIgnitionC.coerceIn(-50f, 950f),
-                    onValueChange = { autoIgnitionC = ((it / 5f).roundToInt() * 5f) },
+                    onValueChange = { v -> updateSpec { copy(autoIgnitionC = ((v / 5f).roundToInt() * 5f)) } },
                     valueRange = -50f..950f
                 )
                 Slider(
                     value = combustionTempC.coerceIn(500f, 3000f),
-                    onValueChange = { combustionTempC = ((it / 50f).roundToInt() * 50f) },
+                    onValueChange = { v -> updateSpec { copy(combustionTempC = ((v / 50f).roundToInt() * 50f)) } },
                     valueRange = 500f..3000f
                 )
             }
@@ -990,19 +1000,19 @@ fun CustomFuelDesignerSheet(
             )
             Slider(
                 value = defaultTempC.coerceIn(-260f, 400f),
-                onValueChange = { defaultTempC = ((it / 5f).roundToInt() * 5f) },
+                onValueChange = { v -> updateSpec { copy(defaultTempC = ((v / 5f).roundToInt() * 5f)) } },
                 valueRange = -260f..400f
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Slider(
                     value = specificHeat.coerceIn(0.2f, 5.0f),
-                    onValueChange = { specificHeat = (it * 10f).roundToInt() / 10f },
+                    onValueChange = { v -> updateSpec { copy(specificHeat = (v * 10f).roundToInt() / 10f) } },
                     valueRange = 0.2f..5.0f,
                     modifier = Modifier.weight(1f)
                 )
                 Slider(
                     value = thermalConductivity.coerceIn(0.02f, 0.98f),
-                    onValueChange = { thermalConductivity = (it * 50f).roundToInt() / 50f },
+                    onValueChange = { v -> updateSpec { copy(thermalConductivity = (v * 50f).roundToInt() / 50f) } },
                     valueRange = 0.02f..0.98f,
                     modifier = Modifier.weight(1f)
                 )
@@ -1021,7 +1031,7 @@ fun CustomFuelDesignerSheet(
                 ).forEach { (grp, label) ->
                     FilterChip(
                         selected = miscibility == grp,
-                        onClick = { miscibility = grp },
+                        onClick = { updateSpec { copy(miscibility = grp) } },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
@@ -1033,7 +1043,7 @@ fun CustomFuelDesignerSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Produces Light Soot Smoke", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = producesSmoke, onCheckedChange = { producesSmoke = it })
+                Switch(checked = producesSmoke, onCheckedChange = { v -> updateSpec { copy(producesSmoke = v) } })
             }
 
             Row(
@@ -1042,7 +1052,7 @@ fun CustomFuelDesignerSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Self-Oxidizer (Burns Submerged)", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = isOxidizer, onCheckedChange = { isOxidizer = it })
+                Switch(checked = isOxidizer, onCheckedChange = { v -> updateSpec { copy(isOxidizer = v) } })
             }
 
             Row(
@@ -1051,7 +1061,7 @@ fun CustomFuelDesignerSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Rocket Propellant Jet Plume", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = isRocketPropellant, onCheckedChange = { isRocketPropellant = it })
+                Switch(checked = isRocketPropellant, onCheckedChange = { v -> updateSpec { copy(isRocketPropellant = v) } })
             }
 
             Row(
@@ -1097,43 +1107,32 @@ fun CustomFuelDesignerSheet(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AutoPowderMixSheet(
+    draft: PowderMixDraft,
     recipes: List<PowderRecipe> = PowderRecipeRegistry.allRecipes(),
+    onDraftChange: (PowderMixDraft) -> Unit,
+    onResetDraft: () -> Unit = {},
     onStartAutoPowderMix: (mixName: String, entries: List<Pair<MaterialType, Int>>, autoCraftOnMix: Boolean) -> Unit,
-    onSaveCustomPowderRecipe: (id: String?, name: String, entries: List<Pair<MaterialType, Int>>) -> PowderRecipe = { id, name, entries ->
-        PowderRecipeRegistry.buildCustomRecipe(id ?: "custom_${System.currentTimeMillis()}", name, entries)
+    onSaveCustomPowderRecipe: (id: String?, name: String, entries: List<Pair<MaterialType, Int>>, customColorArgb: Int?, flameabilityHint: String?) -> PowderRecipe = { id, name, entries, col, hint ->
+        PowderRecipeRegistry.buildCustomRecipe(id ?: "custom_${System.currentTimeMillis()}", name, entries, col, hint)
     },
     onDeleteCustomPowderRecipe: (id: String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val allRecipes = recipes.ifEmpty { PowderRecipeRegistry.recipes }
-    var selectedRecipe by remember { mutableStateOf(allRecipes.first()) }
-    var isCustomMode by remember { mutableStateOf(false) }
-    var customMixName by remember { mutableStateOf("My Powder Mix") }
-    var autoCraftOnMix by remember { mutableStateOf(true) }
+    val selectedRecipe = remember(draft.selectedRecipeId, allRecipes) {
+        allRecipes.firstOrNull { it.id == draft.selectedRecipeId } ?: allRecipes.first()
+    }
+    val isCustomMode = draft.isCustomMode
+    val customMixName = draft.customMixName
+    val autoCraftOnMix = draft.autoCraftOnMix
+    val ingredientsState = draft.ingredients
     var showAddPowderPicker by remember { mutableStateOf(false) }
 
-    val ingredientsState = remember {
-        mutableStateListOf<Pair<MaterialType, Int>>().apply {
-            val first = allRecipes.first()
-            first.ingredients.forEachIndexed { idx, ing ->
-                val count = first.customIngredientGrains?.getOrNull(idx)
-                    ?: ((first.defaultGrains * ing.ratioPercent) / 100f).roundToInt().coerceAtLeast(5)
-                add(ing.material to count)
-            }
-        }
-    }
-
     fun loadRecipeIntoEditor(recipe: PowderRecipe) {
-        selectedRecipe = recipe
-        isCustomMode = recipe.isCustom
-        customMixName = recipe.name
-        ingredientsState.clear()
-        recipe.ingredients.forEachIndexed { idx, ing ->
-            val count = recipe.customIngredientGrains?.getOrNull(idx)
-                ?: ((recipe.defaultGrains * ing.ratioPercent) / 100f).roundToInt().coerceAtLeast(5)
-            ingredientsState.add(ing.material to count)
-        }
+        onDraftChange(
+            PowderMixDraft.fromRecipe(recipe).copy(autoCraftOnMix = draft.autoCraftOnMix)
+        )
     }
 
     val totalGrains = ingredientsState.sumOf { it.second }.coerceAtLeast(1)
@@ -1167,9 +1166,21 @@ fun AutoPowderMixSheet(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
-                        text = "Pick a recipe or craft your own custom powder blend with exact grain counts.",
+                        text = "Craft & customize mixes with exact grains — draft stays saved until reset.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onResetDraft,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("reset_powder_draft_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = "Reset powder mix draft",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -1183,13 +1194,21 @@ fun AutoPowderMixSheet(
                     FilterChip(
                         selected = isCustomMode && !selectedRecipe.isCustom,
                         onClick = {
-                            isCustomMode = true
-                            selectedRecipe = PowderRecipeRegistry.recipes.first()
-                            customMixName = "Custom Mix #${allRecipes.count { it.isCustom } + 1}"
-                            ingredientsState.clear()
-                            ingredientsState.add(MaterialType.OXIDISER_SALT to 80)
-                            ingredientsState.add(MaterialType.ALUMINUM_DUST to 60)
-                            ingredientsState.add(MaterialType.CHARCOAL_DUST to 40)
+                            onDraftChange(
+                                PowderMixDraft(
+                                    selectedRecipeId = PowderRecipeRegistry.recipes.first().id,
+                                    isCustomMode = true,
+                                    customMixName = "Custom Mix #${allRecipes.count { it.isCustom } + 1}",
+                                    customColorArgb = null,
+                                    flameabilityHint = null,
+                                    autoCraftOnMix = draft.autoCraftOnMix,
+                                    ingredients = listOf(
+                                        MaterialType.OXIDISER_SALT to 80,
+                                        MaterialType.ALUMINUM_DUST to 60,
+                                        MaterialType.CHARCOAL_DUST to 40
+                                    )
+                                )
+                            )
                         },
                         leadingIcon = {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1202,6 +1221,7 @@ fun AutoPowderMixSheet(
                 }
                 items(allRecipes, key = { it.id }) { recipe ->
                     val isSelected = (!isCustomMode || selectedRecipe.isCustom) && recipe.id == selectedRecipe.id
+                    val dotColor = recipe.customColorArgb?.let { Color(it) } ?: recipe.targetMaterial.composeBaseColor
                     FilterChip(
                         selected = isSelected,
                         onClick = { loadRecipeIntoEditor(recipe) },
@@ -1210,7 +1230,7 @@ fun AutoPowderMixSheet(
                                 modifier = Modifier
                                     .size(12.dp)
                                     .clip(CircleShape)
-                                    .background(recipe.targetMaterial.composeBaseColor)
+                                    .background(dotColor)
                                     .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                             )
                         },
@@ -1230,7 +1250,9 @@ fun AutoPowderMixSheet(
                 ) {
                     OutlinedTextField(
                         value = customMixName,
-                        onValueChange = { customMixName = it.take(26) },
+                        onValueChange = { nextName ->
+                            onDraftChange(draft.copy(customMixName = nextName.take(26)))
+                        },
                         label = { Text("Custom Powder Mix Name") },
                         singleLine = true,
                         modifier = Modifier
@@ -1242,7 +1264,9 @@ fun AutoPowderMixSheet(
                             val saved = onSaveCustomPowderRecipe(
                                 if (selectedRecipe.isCustom) selectedRecipe.id else null,
                                 customMixName,
-                                ingredientsState.toList()
+                                ingredientsState,
+                                draft.customColorArgb,
+                                draft.flameabilityHint
                             )
                             loadRecipeIntoEditor(saved)
                         },
@@ -1287,20 +1311,35 @@ fun AutoPowderMixSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isCustomMode) customMixName.ifBlank { "Custom Powder Mix" } else "${selectedRecipe.name} (${selectedRecipe.formula})",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = if (isCustomMode) {
-                                    "Adjust exact grains per powder below — tap Save to reuse later."
-                                } else {
-                                    selectedRecipe.subtitle
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            draft.customColorArgb?.let { argb ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isCustomMode) customMixName.ifBlank { "Custom Powder Mix" } else "${selectedRecipe.name} (${selectedRecipe.formula})",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = if (isCustomMode) {
+                                        "Adjust exact grains per powder below — tap Save to reuse later."
+                                    } else {
+                                        selectedRecipe.subtitle
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         AssistChip(
                             onClick = {},
@@ -1369,8 +1408,10 @@ fun AutoPowderMixSheet(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = {
-                                            isCustomMode = true
-                                            ingredientsState[idx] = mat to (grains - 10).coerceAtLeast(5)
+                                            val next = ingredientsState.toMutableList().apply {
+                                                this[idx] = mat to (grains - 10).coerceAtLeast(5)
+                                            }
+                                            onDraftChange(draft.copy(isCustomMode = true, ingredients = next))
                                         },
                                         modifier = Modifier.size(48.dp)
                                     ) {
@@ -1383,8 +1424,10 @@ fun AutoPowderMixSheet(
                                     )
                                     IconButton(
                                         onClick = {
-                                            isCustomMode = true
-                                            ingredientsState[idx] = mat to (grains + 10).coerceAtMost(600)
+                                            val next = ingredientsState.toMutableList().apply {
+                                                this[idx] = mat to (grains + 10).coerceAtMost(600)
+                                            }
+                                            onDraftChange(draft.copy(isCustomMode = true, ingredients = next))
                                         },
                                         modifier = Modifier.size(48.dp)
                                     ) {
@@ -1393,8 +1436,8 @@ fun AutoPowderMixSheet(
                                     if (ingredientsState.size > 1) {
                                         IconButton(
                                             onClick = {
-                                                isCustomMode = true
-                                                ingredientsState.removeAt(idx)
+                                                val next = ingredientsState.toMutableList().apply { removeAt(idx) }
+                                                onDraftChange(draft.copy(isCustomMode = true, ingredients = next))
                                             },
                                             modifier = Modifier.size(48.dp)
                                         ) {
@@ -1406,9 +1449,9 @@ fun AutoPowderMixSheet(
                             Slider(
                                 value = grains.toFloat(),
                                 onValueChange = { v ->
-                                    isCustomMode = true
                                     val snapped = ((v / 5f).roundToInt() * 5).coerceIn(5, 600)
-                                    ingredientsState[idx] = mat to snapped
+                                    val next = ingredientsState.toMutableList().apply { this[idx] = mat to snapped }
+                                    onDraftChange(draft.copy(isCustomMode = true, ingredients = next))
                                 },
                                 valueRange = 5f..600f
                             )
@@ -1456,8 +1499,12 @@ fun AutoPowderMixSheet(
                                 FilterChip(
                                     selected = false,
                                     onClick = {
-                                        isCustomMode = true
-                                        ingredientsState.add(mat to 40)
+                                        onDraftChange(
+                                            draft.copy(
+                                                isCustomMode = true,
+                                                ingredients = ingredientsState + (mat to 40)
+                                            )
+                                        )
                                         showAddPowderPicker = false
                                     },
                                     leadingIcon = {
@@ -1485,7 +1532,7 @@ fun AutoPowderMixSheet(
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = autoCraftOnMix,
-                    onClick = { autoCraftOnMix = true },
+                    onClick = { onDraftChange(draft.copy(autoCraftOnMix = true)) },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     modifier = Modifier.testTag("powder_mix_mode_craft")
                 ) {
@@ -1493,7 +1540,7 @@ fun AutoPowderMixSheet(
                 }
                 SegmentedButton(
                     selected = !autoCraftOnMix,
-                    onClick = { autoCraftOnMix = false },
+                    onClick = { onDraftChange(draft.copy(autoCraftOnMix = false)) },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     modifier = Modifier.testTag("powder_mix_mode_raw")
                 ) {
@@ -1534,9 +1581,8 @@ fun AutoPowderMixSheet(
                         if (k > 500) break
                     }
                     if (curSum != targetTotal) {
-                        for (i in ingredientsState.indices) {
-                            ingredientsState[i] = ingredientsState[i].first to scaled[i]
-                        }
+                        val next = ingredientsState.mapIndexed { idx, (m, _) -> m to scaled[idx] }
+                        onDraftChange(draft.copy(ingredients = next))
                     }
                 },
                 valueRange = 20f..1200f
@@ -1568,9 +1614,8 @@ fun AutoPowderMixSheet(
                                 rem--
                                 k++
                             }
-                            for (i in ingredientsState.indices) {
-                                ingredientsState[i] = ingredientsState[i].first to scaled[i]
-                            }
+                            val next = ingredientsState.mapIndexed { idx, (m, _) -> m to scaled[idx] }
+                            onDraftChange(draft.copy(ingredients = next))
                         },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                     )
@@ -1590,7 +1635,7 @@ fun AutoPowderMixSheet(
                 Button(
                     onClick = {
                         val mixTitle = if (isCustomMode) customMixName.ifBlank { "Custom Mix" } else selectedRecipe.name
-                        onStartAutoPowderMix(mixTitle, ingredientsState.toList(), autoCraftOnMix)
+                        onStartAutoPowderMix(mixTitle, ingredientsState, autoCraftOnMix)
                     },
                     enabled = ingredientsState.isNotEmpty(),
                     modifier = Modifier

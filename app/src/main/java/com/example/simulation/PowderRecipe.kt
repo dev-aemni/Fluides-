@@ -21,7 +21,9 @@ data class PowderRecipe(
     val ingredients: List<PowderIngredient>,
     val isCustom: Boolean = false,
     val defaultGrains: Int = 240,
-    val customIngredientGrains: List<Int>? = null
+    val customIngredientGrains: List<Int>? = null,
+    val customColorArgb: Int? = null,
+    val flameabilityHint: String? = null
 )
 
 object PowderRecipeRegistry {
@@ -202,7 +204,9 @@ object PowderRecipeRegistry {
     fun buildCustomRecipe(
         id: String,
         name: String,
-        entries: List<Pair<MaterialType, Int>>
+        entries: List<Pair<MaterialType, Int>>,
+        customColorArgb: Int? = null,
+        flameabilityHint: String? = null
     ): PowderRecipe {
         val valid = entries.filter { it.first.phase == PhaseState.POWDER && it.second > 0 }
             .ifEmpty { listOf(MaterialType.OXIDISER_SALT to 120, MaterialType.CHARCOAL_DUST to 120) }
@@ -226,11 +230,13 @@ object PowderRecipeRegistry {
             name = cleanName,
             formula = formulaStr,
             subtitle = "Custom powder blend • ${valid.size} powders ($total grains batch)",
-            reactionTag = "Custom Ratio Mix",
+            reactionTag = flameabilityHint?.let { "Flameability $it" } ?: "Custom Ratio Mix",
             ingredients = ingredients,
             isCustom = true,
             defaultGrains = total,
-            customIngredientGrains = grainsList
+            customIngredientGrains = grainsList,
+            customColorArgb = customColorArgb,
+            flameabilityHint = flameabilityHint
         )
     }
 
@@ -265,6 +271,12 @@ object PowderRecipeRegistry {
                 val obj = arr.getJSONObject(i)
                 val id = obj.optString("id", "").ifBlank { continue }
                 val name = obj.optString("name", "Custom Mix")
+                val customColor = if (obj.has("customColorArgb") && !obj.isNull("customColorArgb")) {
+                    obj.optInt("customColorArgb")
+                } else null
+                val flameHint = if (obj.has("flameabilityHint") && !obj.isNull("flameabilityHint")) {
+                    obj.optString("flameabilityHint", "").ifBlank { null }
+                } else null
                 val ingArr = obj.optJSONArray("ingredients") ?: continue
                 val pairs = mutableListOf<Pair<MaterialType, Int>>()
                 for (j in 0 until ingArr.length()) {
@@ -277,7 +289,7 @@ object PowderRecipeRegistry {
                     }
                 }
                 if (pairs.isNotEmpty()) {
-                    loaded += buildCustomRecipe(id, name, pairs)
+                    loaded += buildCustomRecipe(id, name, pairs, customColor, flameHint)
                 }
             }
             customRecipesList = loaded
@@ -292,6 +304,8 @@ object PowderRecipeRegistry {
                 val obj = JSONObject()
                 obj.put("id", recipe.id)
                 obj.put("name", recipe.name)
+                if (recipe.customColorArgb != null) obj.put("customColorArgb", recipe.customColorArgb)
+                if (recipe.flameabilityHint != null) obj.put("flameabilityHint", recipe.flameabilityHint)
                 val ingArr = JSONArray()
                 val grainsList = recipe.customIngredientGrains
                 recipe.ingredients.forEachIndexed { idx, ing ->

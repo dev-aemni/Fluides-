@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Grain
@@ -109,6 +110,7 @@ import com.example.ui.components.CustomFuelDesignerSheet
 import com.example.ui.components.DeletePageWarningDialog
 import com.example.ui.components.EditPageDialog
 import com.example.ui.components.ExploderConfigDialog
+import com.example.ui.components.FluidesScriptSheet
 import com.example.ui.components.MaterialPaletteSheet
 import com.example.ui.components.MaterialSpecsDialog
 import com.example.ui.components.PagesManagerSheet
@@ -146,6 +148,7 @@ fun FluidesScreen(
         state.showAutoPourSheet ||
         state.showAutoPowderMixSheet ||
         state.showCustomFuelSheet ||
+        state.showScriptSheet ||
         state.showHelpSheet ||
         state.showConcreteColorDialog ||
         state.showExploderConfigDialog ||
@@ -406,6 +409,15 @@ fun FluidesScreen(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Fluides Script (Code Editor)") },
+                                leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
+                                onClick = {
+                                    viewModel.setScriptSheetVisible(true)
+                                    showOverflowMenu = false
+                                },
+                                modifier = Modifier.testTag("menu_fluides_script")
+                            )
+                            DropdownMenuItem(
                                 text = { Text(if (state.thermalVision) "IR Thermal: ON" else "IR Thermal: OFF") },
                                 leadingIcon = { Icon(Icons.Rounded.Thermostat, contentDescription = null) },
                                 onClick = {
@@ -526,6 +538,7 @@ fun FluidesScreen(
                             activePourMaterial = state.activePourMaterial,
                             activePourMaterialId = state.activePourMaterialId,
                             onStroke = viewModel::onCanvasStroke,
+                            onStrokeEnd = viewModel::onCanvasStrokeEnded,
                             onDismissProbe = viewModel::dismissProbe,
                             autoPourStatusText = state.autoPourStatusText,
                             onStopAutoPour = viewModel::stopAutoPourMix,
@@ -598,6 +611,7 @@ fun FluidesScreen(
                             activePourMaterial = state.activePourMaterial,
                             activePourMaterialId = state.activePourMaterialId,
                             onStroke = viewModel::onCanvasStroke,
+                            onStrokeEnd = viewModel::onCanvasStrokeEnded,
                             onDismissProbe = viewModel::dismissProbe,
                             autoPourStatusText = state.autoPourStatusText,
                             onStopAutoPour = viewModel::stopAutoPourMix,
@@ -749,15 +763,21 @@ fun FluidesScreen(
 
     if (state.showAutoPourSheet) {
         AutoPourMixSheet(
-            onStartAutoPour = viewModel::startAutoPourMix,
+            draft = state.autoPourDraft,
+            onDraftChange = viewModel::updateAutoPourDraft,
+            onResetDraft = viewModel::resetAutoPourDraft,
+            onStartAutoPour = { items, pre -> viewModel.startAutoPourMix(items, pre) },
             onDismiss = { viewModel.setAutoPourSheetVisible(false) }
         )
     }
 
     if (state.showAutoPowderMixSheet) {
         AutoPowderMixSheet(
+            draft = state.powderMixDraft,
             recipes = state.powderRecipes,
-            onStartAutoPowderMix = viewModel::startAutoPowderMix,
+            onDraftChange = viewModel::updatePowderMixDraft,
+            onResetDraft = viewModel::resetPowderMixDraft,
+            onStartAutoPowderMix = { name, entries, craft -> viewModel.startAutoPowderMix(name, entries, craft) },
             onSaveCustomPowderRecipe = viewModel::saveCustomPowderRecipe,
             onDeleteCustomPowderRecipe = viewModel::deleteCustomPowderRecipe,
             onDismiss = { viewModel.setAutoPowderMixSheetVisible(false) }
@@ -766,12 +786,27 @@ fun FluidesScreen(
 
     if (state.showCustomFuelSheet) {
         CustomFuelDesignerSheet(
-            initialSlotId = state.customFuelEditingSlotId,
+            draft = state.customFuelDraft,
             specs = state.customFuelSpecs,
+            onDraftChange = viewModel::updateCustomFuelDraft,
+            onResetDraft = viewModel::resetCustomFuelDraft,
             onSaveCustomFuel = viewModel::saveCustomFuel,
             onDeleteCustomFuel = viewModel::deleteCustomFuel,
             onResetLegacySlots = viewModel::resetLegacyCustomFuels,
             onDismiss = { viewModel.setCustomFuelSheetVisible(false) }
+        )
+    }
+
+    if (state.showScriptSheet) {
+        FluidesScriptSheet(
+            scriptText = state.scriptDraftText,
+            savedScripts = state.savedScripts,
+            onScriptTextChange = viewModel::updateScriptDraftText,
+            onRunScript = viewModel::runFluidesScript,
+            onSaveScript = viewModel::saveCurrentScript,
+            onDeleteSavedScript = viewModel::deleteSavedScript,
+            onResetScript = viewModel::resetScriptDraftText,
+            onDismiss = { viewModel.setScriptSheetVisible(false) }
         )
     }
 
@@ -835,6 +870,12 @@ private fun QuickMaterialStrip(
             MaterialType.IRON_FILINGS,
             MaterialType.TITANIUM_POWDER,
             MaterialType.STRONTIUM_SALT,
+            MaterialType.CLAY,
+            MaterialType.SALT,
+            MaterialType.CHALK,
+            MaterialType.SOIL,
+            MaterialType.MUD,
+            MaterialType.SNOW,
             // Reactive & Craft Powders
             MaterialType.BLAST_POWDER,
             MaterialType.SPARKLER_DUST,
@@ -845,6 +886,7 @@ private fun QuickMaterialStrip(
             MaterialType.CRIMSON_FLARE_DUST,
             MaterialType.WHITE_FOUNTAIN_DUST,
             MaterialType.DRAGON_BREATH_DUST,
+            MaterialType.POLYACRYLIC,
             // Oxidisers
             MaterialType.OXIDISER_SALT,
             MaterialType.IRON_OXIDE,
@@ -854,6 +896,8 @@ private fun QuickMaterialStrip(
             MaterialType.NITROMETHANE,
             MaterialType.NITRIC_ACID,
             MaterialType.SULFURIC_ACID,
+            MaterialType.HYDROCHLORIC_ACID,
+            MaterialType.CITRIC_ACID,
             // Fuels & Oils
             MaterialType.KEROSENE,
             MaterialType.METHANOL,
@@ -873,6 +917,7 @@ private fun QuickMaterialStrip(
             MaterialType.BUNKER_OIL,
             MaterialType.ACETONE,
             MaterialType.MINERAL_OIL,
+            MaterialType.TREE_SAP,
             // Coolants & Heavy Fluids
             MaterialType.WATER,
             MaterialType.LIQUID_NITROGEN,
@@ -881,7 +926,8 @@ private fun QuickMaterialStrip(
             MaterialType.GLYCERIN,
             MaterialType.SILICONE_OIL,
             MaterialType.LIQUID_GALLIUM,
-            MaterialType.HEAVY_BRINE
+            MaterialType.HEAVY_BRINE,
+            MaterialType.HONEY
         ).map { it.id }
     }
     val staticSolids = remember {
@@ -930,6 +976,7 @@ private fun QuickMaterialStrip(
             MaterialCategory.POWDERS_REACTIVE to "Craft Powders",
             MaterialCategory.FUELS to "Fuels & Oils",
             MaterialCategory.OXIDISERS to "Oxidisers",
+            MaterialCategory.CORROSIVE_LIQUIDS to "Corrosive Liquids",
             MaterialCategory.COOLANTS to "Coolants",
             MaterialCategory.THERMAL to "Fire & Sparks",
             MaterialCategory.SOLIDS to "Solids",

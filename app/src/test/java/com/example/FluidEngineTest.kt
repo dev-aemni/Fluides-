@@ -1695,6 +1695,8 @@ class FluidEngineTest {
     fun waterEmitsSubtleMistAndSolidSodiumBlastsViolentlyOnWaterAndVapor() {
         val mistEngine = FluidEngine(width = 16, height = 16)
         for (x in 2..13) mistEngine.types[14 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+        mistEngine.types[13 * 16 + 2] = MaterialType.INDESTRUCTIBLE.id
+        mistEngine.types[13 * 16 + 13] = MaterialType.INDESTRUCTIBLE.id
         for (x in 3..12) {
             mistEngine.types[13 * 16 + x] = MaterialType.WATER.id
             mistEngine.temps[13 * 16 + x] = 22f
@@ -1858,5 +1860,327 @@ class FluidEngineTest {
         }
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
         assertTrue("60 steps + renders on a 6,000-cell settled Water pool must complete quickly (took ${elapsedMs}ms)", elapsedMs < 3500L)
+    }
+
+    @Test
+    fun fluidesScriptParserParsesPowderPercentGramsFluidTapAndSolidScripts() {
+        // 1. User's exact Test Pwdr script
+        val testPwdrScript = """
+            @typ.Powder. // Can be Powder, FluidMix, Fluid, Tap, or Solid
+            @name:(Test Pwdr)
+            @color:#EAB308
+            @maker{aluminium_dust(45), magnesium_grain(5), sand(50)}% // % or g for percentage and grams unit
+            @.fluides
+        """.trimIndent()
+        val res1 = com.example.simulation.FluidesScriptParser.parse(testPwdrScript)
+        assertTrue("Test Pwdr script must parse validly: ${res1.diagnostics}", res1.isValid && res1.blocks.size == 1)
+        val b1 = res1.blocks.first()
+        assertTrue(b1.kind == com.example.simulation.ScriptBlockKind.POWDER)
+        assertTrue(b1.name == "Test Pwdr")
+        assertTrue(b1.colorArgb == 0xFFEAB308.toInt())
+        assertTrue(b1.unit == com.example.simulation.ScriptAmountUnit.PERCENT)
+        assertTrue(b1.ingredients.size == 3)
+        assertTrue(b1.ingredients[0].materialId == MaterialType.ALUMINUM_DUST.id && b1.ingredients[0].quantity == 45)
+        assertTrue(b1.ingredients[1].materialId == MaterialType.MAGNESIUM_GRAIN.id && b1.ingredients[1].quantity == 5)
+        assertTrue(b1.ingredients[2].materialId == MaterialType.SAND.id && b1.ingredients[2].quantity == 50)
+
+        // 2. Custom recipe + draft retention helpers preserve customColorArgb & flameabilityHint
+        val customRecipe = com.example.simulation.PowderRecipeRegistry.buildCustomRecipe(
+            id = "test_pwdr",
+            name = b1.name!!,
+            entries = b1.ingredients.map { MaterialType.fromId(it.materialId) to it.quantity },
+            customColorArgb = b1.colorArgb,
+            flameabilityHint = "22/45"
+        )
+        assertTrue(customRecipe.customColorArgb == 0xFFEAB308.toInt())
+        assertTrue(customRecipe.flameabilityHint == "22/45")
+        val draft = com.example.simulation.PowderMixDraft.fromRecipe(customRecipe)
+        assertTrue(draft.isCustomMode && draft.customMixName == "Test Pwdr" && draft.customColorArgb == 0xFFEAB308.toInt())
+
+        // 3. Multi-block script with grams unit, Fluid Flameability XX/YY, Tap, and Solid
+        val multiScript = """
+            @typ.Powder.
+            @name:(Grams Blend)
+            @maker{oxidiser_salt(140), charcoal_dust(40)}g
+            @.fluides
+
+            @typ.Fluid.
+            @name:(Hyper Blue Jet)
+            @base:kerosene
+            @color:#06B6D4
+            @flameability:18/22
+            @flame_color:cyan
+            @.fluides
+
+            @typ.Tap.
+            @base:water
+            @pos:(81, 32)
+            @radius:2
+            @.fluides
+
+            @typ.Solid.
+            @base:exploder
+            @power:9
+            @sensitivity:8
+            @.fluides
+        """.trimIndent()
+        val multiRes = com.example.simulation.FluidesScriptParser.parse(multiScript)
+        assertTrue("Multi-block script must parse cleanly: ${multiRes.diagnostics}", multiRes.isValid && multiRes.blocks.size == 4)
+        assertTrue(multiRes.blocks[0].unit == com.example.simulation.ScriptAmountUnit.GRAMS)
+        assertTrue(multiRes.blocks[1].kind == com.example.simulation.ScriptBlockKind.FLUID && multiRes.blocks[1].flameabilityXX == 18 && multiRes.blocks[1].flameabilityYY == 22)
+        assertTrue(multiRes.blocks[2].kind == com.example.simulation.ScriptBlockKind.TAP && multiRes.blocks[2].posX == 81 && multiRes.blocks[2].posY == 32)
+        assertTrue(multiRes.blocks[3].kind == com.example.simulation.ScriptBlockKind.SOLID && multiRes.blocks[3].power == 9 && multiRes.blocks[3].sensitivity == 8)
+
+        // 4. Invalid material / missing header produces clear ERROR diagnostic
+        val invalidRes = com.example.simulation.FluidesScriptParser.parse("@typ.Powder.\n@maker{nonexistent_dust(50)}%\n@.fluides")
+        assertTrue("Unknown material must produce parser error", !invalidRes.isValid && invalidRes.hasErrors)
+    }
+
+    @Test
+    fun activeWaterPouringAndSteppingRemainsFast() {
+        val engine = FluidEngine()
+        for (x in 20..140) engine.types[250 * engine.width + x] = MaterialType.INDESTRUCTIBLE.id
+        for (y in 200..250) {
+            engine.types[y * engine.width + 20] = MaterialType.INDESTRUCTIBLE.id
+            engine.types[y * engine.width + 140] = MaterialType.INDESTRUCTIBLE.id
+        }
+        val startNs = System.nanoTime()
+        repeat(60) { tick ->
+            engine.paintDisc(80, 40, radius = 3, material = MaterialType.WATER)
+            engine.step(computeStats = (tick % 2 == 1))
+            engine.renderPixels()
+        }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("60 active water-pouring steps + renders must complete quickly (took ${elapsedMs}ms)", elapsedMs < 3500L)
+    }
+
+    @Test
+    fun fallingWaterAndViscousOilsSpreadFlatInsteadOfFreezingLikeSolid() {
+        // 1. Large Water disc falling onto a flat floor spreads into a flat sheet without sticking as a block
+        val waterEngine = FluidEngine(width = 64, height = 48)
+        for (x in 2 until 62) waterEngine.types[44 * 64 + x] = MaterialType.INDESTRUCTIBLE.id
+        waterEngine.paintDisc(32, 10, radius = 5, material = MaterialType.WATER)
+        repeat(100) { waterEngine.step() }
+
+        var minX = 64
+        var maxX = -1
+        var minY = 48
+        for (y in 0 until 44) {
+            for (x in 0 until 64) {
+                if (waterEngine.types[y * 64 + x] == MaterialType.WATER.id) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                }
+            }
+        }
+        val waterSpan = maxX - minX + 1
+        val waterHeight = 44 - minY
+        assertTrue("Fallen Water blob must spread wide cleanly instead of freezing (span=$waterSpan, height=$waterHeight)", waterSpan >= 28 && waterHeight <= 4)
+
+        // 2. Viscous Bunker Heavy Oil (viscosity 8) also flows & flattens instead of staying frozen as a solid mound
+        val oilEngine = FluidEngine(width = 64, height = 48)
+        for (x in 2 until 62) oilEngine.types[44 * 64 + x] = MaterialType.INDESTRUCTIBLE.id
+        oilEngine.paintDisc(32, 14, radius = 5, material = MaterialType.BUNKER_OIL)
+        repeat(160) { oilEngine.step() }
+
+        var oMinX = 64
+        var oMaxX = -1
+        var oMinY = 48
+        for (y in 0 until 44) {
+            for (x in 0 until 64) {
+                if (oilEngine.types[y * 64 + x] == MaterialType.BUNKER_OIL.id) {
+                    if (x < oMinX) oMinX = x
+                    if (x > oMaxX) oMaxX = x
+                    if (y < oMinY) oMinY = y
+                }
+            }
+        }
+        val oilSpan = oMaxX - oMinX + 1
+        val oilHeight = 44 - oMinY
+        assertTrue("Fallen Bunker Oil must spread outward cleanly without sticking (span=$oilSpan, height=$oilHeight)", oilSpan >= 20 && oilHeight <= 5)
+
+        // 3. Tilted gravity (+X) makes liquid flow horizontally against the right wall
+        val tiltEngine = FluidEngine(width = 48, height = 32)
+        tiltEngine.gravityX = 1.0f
+        tiltEngine.gravityY = 0.0f
+        for (y in 2 until 30) tiltEngine.types[y * 48 + 44] = MaterialType.INDESTRUCTIBLE.id
+        tiltEngine.paintDisc(10, 16, radius = 4, material = MaterialType.KEROSENE)
+        repeat(80) { tiltEngine.step() }
+        var avgX = 0f
+        var kCount = 0
+        for (y in 0 until 32) {
+            for (x in 0 until 48) {
+                if (tiltEngine.types[y * 48 + x] == MaterialType.KEROSENE.id) {
+                    avgX += x
+                    kCount++
+                }
+            }
+        }
+        assertTrue(kCount > 0 && avgX / kCount >= 38f)
+    }
+
+    @Test
+    fun polyacrylicSoaksLiquidsAndFormsCohesiveHalfSolidGel() {
+        // 1. Dry Polyacrylic soaks Water & swells into Polyacrylic Gel
+        val waterSoak = FluidEngine(width = 24, height = 24)
+        for (x in 4..19) waterSoak.types[20 * 24 + x] = MaterialType.INDESTRUCTIBLE.id
+        for (x in 9..14) {
+            waterSoak.types[19 * 24 + x] = MaterialType.POLYACRYLIC.id
+            waterSoak.temps[19 * 24 + x] = 22f
+            waterSoak.life[19 * 24 + x] = 100
+        }
+        for (y in 16..18) {
+            for (x in 9..14) {
+                waterSoak.types[y * 24 + x] = MaterialType.WATER.id
+                waterSoak.temps[y * 24 + x] = 22f
+            }
+        }
+        repeat(25) { waterSoak.step() }
+        val gelCount = countMaterial(waterSoak, MaterialType.POLYACRYLIC_GEL)
+        assertTrue("Polyacrylic should swell into >=12 Polyacrylic Gel cells (got $gelCount)", gelCount >= 12)
+
+        var sampledProbe: com.example.simulation.ProbeSample? = null
+        for (y in 0 until 24) {
+            for (x in 0 until 24) {
+                if (waterSoak.types[y * 24 + x] == MaterialType.POLYACRYLIC_GEL.id) {
+                    sampledProbe = waterSoak.sampleAt(x, y)
+                    break
+                }
+            }
+            if (sampledProbe != null) break
+        }
+        assertTrue("Probe on hydrogel must report Water as absorbed liquid", sampledProbe?.absorbedLiquidId == MaterialType.WATER.id)
+
+        // 2. Polyacrylic also soaks oils (Kerosene) cleanly
+        val oilSoak = FluidEngine(width = 16, height = 16)
+        for (x in 4..11) oilSoak.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+        oilSoak.types[11 * 16 + 8] = MaterialType.POLYACRYLIC.id
+        oilSoak.types[10 * 16 + 8] = MaterialType.KEROSENE.id
+        repeat(8) { oilSoak.step() }
+        assertTrue("Polyacrylic must soak oil/kerosene into Polyacrylic Gel", countMaterial(oilSoak, MaterialType.POLYACRYLIC_GEL) >= 2)
+        val oilProbe = (0 until 16).flatMap { y -> (0 until 16).map { x -> x to y } }
+            .firstOrNull { (x, y) -> oilSoak.types[y * 16 + x] == MaterialType.POLYACRYLIC_GEL.id }
+            ?.let { (x, y) -> oilSoak.sampleAt(x, y) }
+        assertTrue("Hydrogel must retain absorbed Kerosene identity", oilProbe?.absorbedLiquidId == MaterialType.KEROSENE.id)
+
+        // 3. Half-solid Polyacrylic Gel cohesively holds its rounded mound shape on a flat floor
+        val mound = FluidEngine(width = 30, height = 20)
+        for (x in 2..27) mound.types[16 * 30 + x] = MaterialType.INDESTRUCTIBLE.id
+        for (y in 13..15) {
+            for (x in 13..16) {
+                val idx = y * 30 + x
+                mound.types[idx] = MaterialType.POLYACRYLIC_GEL.id
+                mound.flameStyle[idx] = MaterialType.WATER.id
+                mound.life[idx] = 0
+            }
+        }
+        repeat(60) { mound.step() }
+        var gMinX = 30
+        var gMaxX = -1
+        var gMinY = 20
+        for (y in 0 until 16) {
+            for (x in 0 until 30) {
+                if (mound.types[y * 30 + x] == MaterialType.POLYACRYLIC_GEL.id) {
+                    if (x < gMinX) gMinX = x
+                    if (x > gMaxX) gMaxX = x
+                    if (y < gMinY) gMinY = y
+                }
+            }
+        }
+        assertTrue("Half-solid Polyacrylic Gel must stay cohesive (span=${gMaxX - gMinX + 1}, topY=$gMinY)", (gMaxX - gMinX + 1) <= 6 && gMinY == 13)
+
+        // 4. Script alias resolves polyacrylic
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("polyacrylic") == MaterialType.POLYACRYLIC.id)
+        assertTrue(MaterialType.POLYACRYLIC in MaterialType.paletteMaterials)
+        assertTrue(MaterialType.POLYACRYLIC_GEL !in MaterialType.paletteMaterials)
+    }
+
+    @Test
+    fun corrosiveLiquidsNaturalElementsAndFxParticlesBehaveCorrectly() {
+        // 1. Corrosive Liquids category houses Nitric, Sulfuric, Hydrochloric, and Citric Acids
+        val corrosiveMats = MaterialType.paletteMaterials.filter {
+            it.category == com.example.simulation.MaterialCategory.CORROSIVE_LIQUIDS
+        }
+        assertTrue(
+            "Corrosive Liquids category must contain Nitric, Sulfuric, Hydrochloric, and Citric Acids",
+            corrosiveMats.containsAll(
+                listOf(
+                    MaterialType.NITRIC_ACID,
+                    MaterialType.SULFURIC_ACID,
+                    MaterialType.HYDROCHLORIC_ACID,
+                    MaterialType.CITRIC_ACID
+                )
+            ) && corrosiveMats.size == 4
+        )
+
+        // 2. Differentiated corrosion speeds: HCl dissolves Aluminum much faster than Citric Acid, while emitting fizz FX particles
+        val hclEngine = FluidEngine(width = 20, height = 20)
+        val citricEngine = FluidEngine(width = 20, height = 20)
+        for (x in 4..15) {
+            hclEngine.types[14 * 20 + x] = MaterialType.SOLID_GOLD.id
+            citricEngine.types[14 * 20 + x] = MaterialType.SOLID_GOLD.id
+        }
+        for (x in 5..14) {
+            hclEngine.types[13 * 20 + x] = MaterialType.SOLID_ALUMINUM.id
+            citricEngine.types[13 * 20 + x] = MaterialType.SOLID_ALUMINUM.id
+            hclEngine.types[12 * 20 + x] = MaterialType.HYDROCHLORIC_ACID.id
+            citricEngine.types[12 * 20 + x] = MaterialType.CITRIC_ACID.id
+        }
+        var maxFizzFx = 0
+        repeat(160) {
+            hclEngine.step()
+            citricEngine.step()
+            if (hclEngine.activeFxParticleCount > maxFizzFx) {
+                maxFizzFx = hclEngine.activeFxParticleCount
+            }
+        }
+        val hclAlLeft = countMaterial(hclEngine, MaterialType.SOLID_ALUMINUM)
+        val citricAlLeft = countMaterial(citricEngine, MaterialType.SOLID_ALUMINUM)
+        assertTrue("HCl must corrode Aluminum faster than Citric Acid (HCl=$hclAlLeft, Citric=$citricAlLeft)", hclAlLeft < citricAlLeft)
+        assertTrue("Acid metal corrosion must spawn transient fizz FX particles (max=$maxFizzFx)", maxFizzFx > 0)
+        assertTrue("Solid Gold basin must remain 100% immune to HCl and Citric Acid", countMaterial(hclEngine, MaterialType.SOLID_GOLD) == 12 && countMaterial(citricEngine, MaterialType.SOLID_GOLD) == 12)
+
+        // 3. Chalk fizzes vigorously on contact with Citric Acid & HCl
+        val chalkEngine = FluidEngine(width = 16, height = 16)
+        for (x in 3..12) chalkEngine.types[13 * 16 + x] = MaterialType.GLASS.id
+        for (x in 5..10) {
+            chalkEngine.types[12 * 16 + x] = MaterialType.CHALK.id
+            chalkEngine.types[11 * 16 + x] = MaterialType.CITRIC_ACID.id
+        }
+        repeat(60) { chalkEngine.step() }
+        assertTrue("Citric Acid must vigorously effervesce and consume Chalk", countMaterial(chalkEngine, MaterialType.CHALK) < 6)
+        assertTrue("Lab Glass must resist Citric Acid", countMaterial(chalkEngine, MaterialType.GLASS) == 10)
+
+        // 4. Salt dissolves in Water into Heavy Brine & depresses Ice melting point
+        val saltEngine = FluidEngine(width = 14, height = 14)
+        for (x in 3..10) saltEngine.types[11 * 14 + x] = MaterialType.INDESTRUCTIBLE.id
+        for (x in 5..8) {
+            saltEngine.types[10 * 14 + x] = MaterialType.WATER.id
+            saltEngine.temps[10 * 14 + x] = 22f
+            saltEngine.types[9 * 14 + x] = MaterialType.SALT.id
+        }
+        repeat(45) { saltEngine.step() }
+        assertTrue("Salt in Water must dissolve into Heavy Brine", countMaterial(saltEngine, MaterialType.HEAVY_BRINE) >= 1)
+
+        // 5. Clay kiln-bakes permanently into Brick Wall above 950C
+        val clayEngine = FluidEngine(width = 12, height = 12)
+        clayEngine.types[6 * 12 + 6] = MaterialType.CLAY.id
+        clayEngine.temps[6 * 12 + 6] = 1020f
+        repeat(3) { clayEngine.step() }
+        assertTrue("Clay above 950C must kiln-bake into solid Brick Wall", countMaterial(clayEngine, MaterialType.BRICK) == 1)
+
+        // 6. Tree Sap burns & script aliases resolve all new natural + corrosive items
+        assertTrue(MaterialType.TREE_SAP.isFlammable() && MaterialType.TREE_SAP.effectiveFlameabilityCode() == "16/33")
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("hcl") == MaterialType.HYDROCHLORIC_ACID.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("citric_acid") == MaterialType.CITRIC_ACID.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("clay") == MaterialType.CLAY.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("salt") == MaterialType.SALT.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("chalk") == MaterialType.CHALK.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("tree_sap") == MaterialType.TREE_SAP.id)
+
+        // 7. FX Particle rendering produces clean output without error
+        hclEngine.renderPixels()
+        assertTrue(hclEngine.pixelBuffer.size == hclEngine.renderWidth * hclEngine.renderHeight)
     }
 }

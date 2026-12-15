@@ -19,18 +19,30 @@ import com.example.data.LiveSessionStore
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.data.SimulationRepository
+import com.example.simulation.AutoPourDraft
+import com.example.simulation.AutoPourDraftEntry
 import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.BrushSizeScale
+import com.example.simulation.CustomFuelDraft
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
+import com.example.simulation.FlameabilityMath
 import com.example.simulation.FluidEngine
+import com.example.simulation.FluidesScriptParser
+import com.example.simulation.FluidesScriptSamples
 import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
+import com.example.simulation.MiscibilityGroup
+import com.example.simulation.MixerDraftsStore
 import com.example.simulation.PhaseState
+import com.example.simulation.PowderMixDraft
 import com.example.simulation.PowderRecipe
 import com.example.simulation.PowderRecipeRegistry
 import com.example.simulation.ProbeSample
+import com.example.simulation.SavedFluidesScript
+import com.example.simulation.ScriptAmountUnit
+import com.example.simulation.ScriptBlockKind
 import com.example.ui.components.AutoPourItem
 import com.example.ui.components.formatFluidVolume
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +67,18 @@ enum class ToolMode(val label: String) {
     PROBE("Probe"),
     TAP("Tap")
 }
+
+private data class PendingCanvasStroke(
+    val fromX: Int,
+    val fromY: Int,
+    val toX: Int,
+    val toY: Int,
+    val isNewStroke: Boolean,
+    val brushLevel: Int,
+    val materialId: Byte,
+    val lastDispensableMaterialId: Byte,
+    val toolMode: ToolMode
+)
 
 data class FluidesUiState(
     val activePage: SimulationPageEntity? = null,
@@ -96,9 +120,15 @@ data class FluidesUiState(
     val showAutoPourSheet: Boolean = false,
     val showAutoPowderMixSheet: Boolean = false,
     val showCustomFuelSheet: Boolean = false,
+    val showScriptSheet: Boolean = false,
     val customFuelEditingSlotId: Byte? = null,
     val customFuelSpecs: List<CustomFuelSpec> = CustomFuelRegistry.getAllSpecs(),
     val powderRecipes: List<PowderRecipe> = PowderRecipeRegistry.allRecipes(),
+    val autoPourDraft: AutoPourDraft = AutoPourDraft(),
+    val customFuelDraft: CustomFuelDraft = CustomFuelDraft(),
+    val powderMixDraft: PowderMixDraft = PowderMixDraft(),
+    val scriptDraftText: String = FluidesScriptSamples.DEFAULT_SCRIPT,
+    val savedScripts: List<SavedFluidesScript> = emptyList(),
     val showHomeMenu: Boolean = true,
     val showHelpSheet: Boolean = false,
     val selectedQuickCategory: MaterialCategory? = null,
@@ -145,6 +175,10 @@ class FluidesViewModel(
     private var autosaveJob: Job? = null
     private val sessionFile = LiveSessionStore.sessionFile(application.filesDir)
     private val sessionWriteLock = Any()
+    private val strokeQueueLock = Any()
+    private val pendingStrokes = ArrayDeque<PendingCanvasStroke>(32)
+    @Volatile
+    private var isTouchingCanvas = false
     @Volatile
     private var sessionRestored = false
     private var lastPeriodicSaveAtMs = 0L
@@ -164,6 +198,7 @@ class FluidesViewModel(
         CustomFuelRegistry.loadFromPrefs(application)
         BlockConfigRegistry.loadFromPrefs(application)
         PowderRecipeRegistry.loadFromPrefs(application)
+        val drafts = MixerDraftsStore.loadAll(application)
         val appPrefs = application.getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
         val initialShowHome = if (sessionFile.exists()) {
             appPrefs.getBoolean("last_show_home_menu", true)
@@ -174,7 +209,12 @@ class FluidesViewModel(
             it.copy(
                 showHomeMenu = initialShowHome,
                 customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
-                powderRecipes = PowderRecipeRegistry.allRecipes()
+                powderRecipes = PowderRecipeRegistry.allRecipes(),
+                autoPourDraft = drafts.autoPourDraft,
+                customFuelDraft = drafts.customFuelDraft,
+                powderMixDraft = drafts.powderMixDraft,
+                scriptDraftText = drafts.scriptDraftText,
+                savedScripts = drafts.savedScripts
             )
         }
         registerGravitySensor()
@@ -429,12 +469,65 @@ class FluidesViewModel(
                     val frameStartNs = System.nanoTime()
                     val speed = state.speedMultiplier
                     val steps = if (speed < 1.0f) 1 else speed.toInt().coerceIn(1, 4)
-                    val targetFrameMs = if (speed < 1.0f) 42L else 20L
+                    val targetFrameMs = if (speed < 1.0f) 56L else 32L
+
+                    var drainedLiquidPx = 0
+                    var drainedLiquidMatId: Byte? = null
+                    var sawNewLiquidStroke = false
+                    var didPaintAny = false
 
                     val stats = withContext(Dispatchers.Default) {
                         synchronized(engineLock) {
-                            repeat(steps) {
-                                engine.step()
+                            synchronized(strokeQueueLock) {
+                                while (pendingStrokes.isNotEmpty()) {
+                                    val s = pendingStrokes.removeFirst()
+                                    val rCells = BrushSizeScale.radiusCellsForLevel(s.brushLevel)
+                                    when (s.toolMode) {
+                                        ToolMode.PEN, ToolMode.ERASER -> {
+                                            val isErase = s.toolMode == ToolMode.ERASER
+                                            val added = engine.paintLine(
+                                                x0 = s.fromX,
+                                                y0 = s.fromY,
+                                                x1 = s.toX,
+                                                y1 = s.toY,
+                                                radiusCells = rCells,
+                                                materialId = s.materialId,
+                                                erase = isErase
+                                            )
+                                            if (added > 0) didPaintAny = true
+                                            if (!isErase && MaterialCatalog.phase(s.materialId) == PhaseState.LIQUID && added > 0) {
+                                                if (s.isNewStroke || drainedLiquidMatId != s.materialId) {
+                                                    drainedLiquidPx = added
+                                                    sawNewLiquidStroke = true
+                                                } else {
+                                                    drainedLiquidPx += added
+                                                }
+                                                drainedLiquidMatId = s.materialId
+                                            }
+                                        }
+                                        ToolMode.TAP -> {
+                                            val selPhase = MaterialCatalog.phase(s.materialId)
+                                            val tapMat = if (selPhase == PhaseState.LIQUID || selPhase == PhaseState.POWDER) {
+                                                s.materialId
+                                            } else {
+                                                s.lastDispensableMaterialId
+                                            }
+                                            val added = engine.paintTapLine(
+                                                x0 = s.fromX,
+                                                y0 = s.fromY,
+                                                x1 = s.toX,
+                                                y1 = s.toY,
+                                                radiusCells = rCells,
+                                                dispenseMaterialId = tapMat
+                                            )
+                                            if (added > 0) didPaintAny = true
+                                        }
+                                        ToolMode.PROBE -> Unit
+                                    }
+                                }
+                            }
+                            repeat(steps) { stepIdx ->
+                                engine.step(computeStats = (stepIdx == steps - 1))
                             }
                             engine.renderPixels()
                             System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
@@ -457,38 +550,64 @@ class FluidesViewModel(
                     )
                     renderFrameTick.longValue = renderFrameTick.longValue + 1L
 
+                    if (drainedLiquidPx > 0 && drainedLiquidMatId != null) {
+                        pourHideJob?.cancel()
+                        pourHideJob = viewModelScope.launch {
+                            delay(1800L)
+                            _uiState.update {
+                                it.copy(
+                                    activePourPx = 0,
+                                    activePourMl = 0,
+                                    activePourMaterial = null,
+                                    activePourMaterialId = null
+                                )
+                            }
+                        }
+                    }
+
                     val nowMs = System.currentTimeMillis()
-                    if (nowMs - lastHudSyncAtMs >= 140L || state.probeSample != null) {
+                    if (nowMs - lastHudSyncAtMs >= 160L || drainedLiquidPx > 0 || didPaintAny || state.probeSample != null) {
                         lastHudSyncAtMs = nowMs
                         val nextFluidMl = pxToMilliliters(stats.liquidParticles)
                         val currentProbe = state.probeSample?.let { p ->
                             synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
                         }
-                        if (state.activeParticles != stats.activeParticles ||
+                        val pourChanged = drainedLiquidPx > 0 && drainedLiquidMatId != null
+                        val statsChanged = state.activeParticles != stats.activeParticles ||
                             state.totalFluidMl != nextFluidMl ||
                             kotlin.math.abs(state.avgTempC - stats.avgTempC) >= 0.4f ||
                             kotlin.math.abs(state.maxTempC - stats.maxTempC) >= 0.5f ||
-                            currentProbe != state.probeSample
-                        ) {
-                            _uiState.update {
-                                it.copy(
+                            currentProbe != state.probeSample ||
+                            (didPaintAny && !state.hasUnsavedChanges)
+                        if (pourChanged || statsChanged) {
+                            _uiState.update { cur ->
+                                val basePx = if (sawNewLiquidStroke || cur.activePourMaterialId != drainedLiquidMatId) 0 else cur.activePourPx
+                                val nextPourPx = if (pourChanged) basePx + drainedLiquidPx else cur.activePourPx
+                                val nextPourMatId = if (pourChanged) drainedLiquidMatId else cur.activePourMaterialId
+                                val nextPourMatEnum = nextPourMatId?.let { id -> MaterialCatalog.enumOrNull(id) ?: MaterialType.CUSTOM_FUEL_1 }
+                                cur.copy(
                                     activeParticles = stats.activeParticles,
                                     totalFluidMl = nextFluidMl,
                                     avgTempC = stats.avgTempC,
                                     maxTempC = stats.maxTempC,
-                                    probeSample = currentProbe
+                                    probeSample = currentProbe,
+                                    activePourPx = nextPourPx,
+                                    activePourMl = pxToMilliliters(nextPourPx),
+                                    activePourMaterialId = nextPourMatId,
+                                    activePourMaterial = nextPourMatEnum,
+                                    hasUnsavedChanges = cur.hasUnsavedChanges || didPaintAny
                                 )
                             }
                         }
                     }
-                    if (nowMs - lastPeriodicSaveAtMs >= 4000L && autosaveJob?.isActive != true) {
+                    if (!isTouchingCanvas && !state.isAutoPouring && nowMs - lastPeriodicSaveAtMs >= 10_000L && autosaveJob?.isActive != true) {
                         lastPeriodicSaveAtMs = nowMs
                         autosaveJob = viewModelScope.launch(Dispatchers.IO) {
                             persistLiveSessionSync()
                         }
                     }
                     val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
-                    delay((targetFrameMs - elapsedMs).coerceAtLeast(2L))
+                    delay((targetFrameMs - elapsedMs).coerceAtLeast(8L))
                 } else {
                     delay(50L)
                 }
@@ -561,6 +680,29 @@ class FluidesViewModel(
     ) {
         val state = _uiState.value
         val activeMatId = state.selectedMaterialId
+        isTouchingCanvas = true
+
+        if (state.isRunning && state.toolMode != ToolMode.PROBE) {
+            synchronized(strokeQueueLock) {
+                if (pendingStrokes.size < 256) {
+                    pendingStrokes.addLast(
+                        PendingCanvasStroke(
+                            fromX = fromX,
+                            fromY = fromY,
+                            toX = toX,
+                            toY = toY,
+                            isNewStroke = isNewStroke,
+                            brushLevel = state.brushLevel,
+                            materialId = activeMatId,
+                            lastDispensableMaterialId = state.lastDispensableMaterialId,
+                            toolMode = state.toolMode
+                        )
+                    )
+                }
+            }
+            return
+        }
+
         when (state.toolMode) {
             ToolMode.PEN, ToolMode.ERASER -> {
                 val isErase = state.toolMode == ToolMode.ERASER
@@ -575,15 +717,11 @@ class FluidesViewModel(
                         materialId = activeMatId,
                         erase = isErase
                     )
-                    if (!state.isRunning) {
-                        engine.renderPixels()
-                        System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
-                    }
+                    engine.renderPixels()
+                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
                 }
-                if (!state.isRunning) {
-                    renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
-                    renderFrameTick.longValue = renderFrameTick.longValue + 1L
-                }
+                renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+                renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 val isLiquidPour = !isErase && MaterialCatalog.phase(activeMatId) == PhaseState.LIQUID
                 if (isLiquidPour && addedPx > 0) {
                     pourHideJob?.cancel()
@@ -609,10 +747,9 @@ class FluidesViewModel(
                         activePourMaterial = if (isLiquidPour && nextPourPx > 0) enumMatch else it.activePourMaterial.takeIf { !isErase && !isNewStroke && nextPourPx > 0 },
                         activePourMaterialId = if (isLiquidPour && nextPourPx > 0) activeMatId else it.activePourMaterialId.takeIf { !isErase && !isNewStroke && nextPourPx > 0 },
                         hasUnsavedChanges = true,
-                        frameTick = if (!state.isRunning) it.frameTick + 1L else it.frameTick
+                        frameTick = it.frameTick + 1L
                     )
                 }
-                scheduleLiveSessionSave(debounceMs = 200L)
             }
             ToolMode.TAP -> {
                 val selectedPhase = MaterialCatalog.phase(activeMatId)
@@ -630,29 +767,28 @@ class FluidesViewModel(
                         radiusCells = BrushSizeScale.radiusCellsForLevel(state.brushLevel),
                         dispenseMaterialId = tapMatId
                     )
-                    if (!state.isRunning) {
-                        engine.renderPixels()
-                        System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
-                    }
+                    engine.renderPixels()
+                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
                 }
-                if (!state.isRunning) {
-                    renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
-                    renderFrameTick.longValue = renderFrameTick.longValue + 1L
-                }
+                renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+                renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 _uiState.update {
                     it.copy(
                         hasUnsavedChanges = true,
-                        frameTick = if (!state.isRunning) it.frameTick + 1L else it.frameTick
+                        frameTick = it.frameTick + 1L
                     )
                 }
-                scheduleLiveSessionSave(debounceMs = 200L)
             }
             ToolMode.PROBE -> {
                 val sample = synchronized(engineLock) { engine.sampleAt(toX, toY) }
                 _uiState.update { it.copy(probeSample = sample) }
-                scheduleLiveSessionSave(debounceMs = 150L)
             }
         }
+    }
+
+    fun onCanvasStrokeEnded() {
+        isTouchingCanvas = false
+        scheduleLiveSessionSave(debounceMs = 600L)
     }
 
     fun dismissProbe() {
@@ -964,12 +1100,457 @@ class FluidesViewModel(
     }
 
     fun setCustomFuelSheetVisible(visible: Boolean, initialSlotId: Byte? = null) {
-        _uiState.update {
-            it.copy(
+        _uiState.update { cur ->
+            val nextDraft = if (visible && initialSlotId != null) {
+                if (cur.customFuelDraft.activeSlotId == initialSlotId && !cur.customFuelDraft.creatingNew) {
+                    cur.customFuelDraft
+                } else {
+                    val found = CustomFuelRegistry.getSpec(initialSlotId) ?: cur.customFuelSpecs.first()
+                    val updated = CustomFuelDraft(activeSlotId = found.slotId, creatingNew = false, spec = found)
+                    MixerDraftsStore.saveCustomFuelDraft(getApplication(), updated)
+                    updated
+                }
+            } else {
+                cur.customFuelDraft
+            }
+            cur.copy(
                 showCustomFuelSheet = visible,
-                customFuelEditingSlotId = if (visible) initialSlotId else null
+                customFuelEditingSlotId = if (visible) initialSlotId else null,
+                customFuelDraft = nextDraft
             )
         }
+    }
+
+    fun setScriptSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showScriptSheet = visible) }
+    }
+
+    fun updateAutoPourDraft(draft: AutoPourDraft) {
+        _uiState.update { it.copy(autoPourDraft = draft) }
+        MixerDraftsStore.saveAutoPourDraft(getApplication(), draft)
+    }
+
+    fun resetAutoPourDraft() {
+        val fresh = AutoPourDraft()
+        updateAutoPourDraft(fresh)
+    }
+
+    fun updateCustomFuelDraft(draft: CustomFuelDraft) {
+        _uiState.update { it.copy(customFuelDraft = draft) }
+        MixerDraftsStore.saveCustomFuelDraft(getApplication(), draft)
+    }
+
+    fun resetCustomFuelDraft() {
+        val cur = _uiState.value.customFuelDraft
+        val freshSpec = CustomFuelRegistry.getSpec(cur.activeSlotId)
+            ?: CustomFuelRegistry.getAllSpecs().first()
+        val fresh = CustomFuelDraft(activeSlotId = freshSpec.slotId, creatingNew = false, spec = freshSpec)
+        updateCustomFuelDraft(fresh)
+    }
+
+    fun updatePowderMixDraft(draft: PowderMixDraft) {
+        _uiState.update { it.copy(powderMixDraft = draft) }
+        MixerDraftsStore.savePowderMixDraft(getApplication(), draft)
+    }
+
+    fun resetPowderMixDraft() {
+        val fresh = PowderMixDraft()
+        updatePowderMixDraft(fresh)
+    }
+
+    fun updateScriptDraftText(text: String) {
+        _uiState.update { it.copy(scriptDraftText = text) }
+        MixerDraftsStore.saveScriptDraftText(getApplication(), text)
+    }
+
+    fun resetScriptDraftText() {
+        updateScriptDraftText(FluidesScriptSamples.DEFAULT_SCRIPT)
+    }
+
+    fun saveCurrentScript(scriptText: String) {
+        val parsed = FluidesScriptParser.parse(scriptText)
+        val firstBlock = parsed.blocks.firstOrNull()
+        val derivedName = firstBlock?.name?.takeIf { it.isNotBlank() }
+            ?: firstBlock?.kind?.label?.let { "$it Script" }
+            ?: "Custom Script #${_uiState.value.savedScripts.size + 1}"
+        val existingIdx = _uiState.value.savedScripts.indexOfFirst {
+            it.name.equals(derivedName, ignoreCase = true)
+        }
+        val nextList = _uiState.value.savedScripts.toMutableList()
+        if (existingIdx >= 0) {
+            nextList[existingIdx] = nextList[existingIdx].copy(
+                scriptText = scriptText,
+                updatedAt = System.currentTimeMillis()
+            )
+        } else {
+            nextList.add(
+                0,
+                SavedFluidesScript(
+                    id = "script_${System.currentTimeMillis()}",
+                    name = derivedName,
+                    scriptText = scriptText
+                )
+            )
+        }
+        MixerDraftsStore.saveScriptsList(getApplication(), nextList)
+        _uiState.update {
+            it.copy(
+                savedScripts = nextList,
+                statusBanner = "Saved script \"$derivedName\""
+            )
+        }
+    }
+
+    fun deleteSavedScript(id: String) {
+        val nextList = _uiState.value.savedScripts.filterNot { it.id == id }
+        MixerDraftsStore.saveScriptsList(getApplication(), nextList)
+        _uiState.update {
+            it.copy(
+                savedScripts = nextList,
+                statusBanner = "Deleted saved script"
+            )
+        }
+    }
+
+    fun runFluidesScript(scriptText: String) {
+        updateScriptDraftText(scriptText)
+        val parsed = FluidesScriptParser.parse(scriptText)
+        if (!parsed.isValid) {
+            val firstErr = parsed.diagnostics.firstOrNull()?.message ?: "Invalid script syntax"
+            _uiState.update { it.copy(statusBanner = "Script error: $firstErr") }
+            return
+        }
+
+        val app = getApplication<Application>()
+        val summaryParts = mutableListOf<String>()
+
+        for (block in parsed.blocks) {
+            when (block.kind) {
+                ScriptBlockKind.POWDER -> {
+                    val entries: List<Pair<MaterialType, Int>> = if (block.ingredients.isEmpty()) {
+                        block.baseMaterialId?.let { baseId ->
+                            val mat = MaterialType.fromId(baseId)
+                            if (mat.phase == PhaseState.POWDER) listOf(mat to (block.amount ?: 120)) else emptyList()
+                        } ?: emptyList()
+                    } else if (block.unit == ScriptAmountUnit.GRAMS) {
+                        val rawSum = block.ingredients.sumOf { it.quantity }.coerceAtLeast(1)
+                        val scale = if (rawSum > 1200) 1200.0 / rawSum else 1.0
+                        block.ingredients.map {
+                            MaterialType.fromId(it.materialId) to (it.quantity * scale).roundToInt().coerceAtLeast(1)
+                        }
+                    } else {
+                        val targetGrains = (block.amount ?: 240).coerceIn(20, 1200)
+                        val pcts = PowderRecipeRegistry.computeNormalizedPercentages(block.ingredients.map { it.quantity })
+                        block.ingredients.mapIndexed { idx, entry ->
+                            val grains = ((targetGrains * pcts[idx]) / 100f).roundToInt().coerceAtLeast(1)
+                            MaterialType.fromId(entry.materialId) to grains
+                        }
+                    }
+                    if (entries.isEmpty()) continue
+                    val mixName = block.name?.takeIf { it.isNotBlank() } ?: "Script Powder"
+                    val flameHint = if (block.flameabilityXX != null && block.flameabilityYY != null) {
+                        "${block.flameabilityXX.toString().padStart(2, '0')}/${block.flameabilityYY.toString().padStart(2, '0')}"
+                    } else null
+                    val existingCustom = PowderRecipeRegistry.customRecipes().firstOrNull {
+                        it.name.equals(mixName, ignoreCase = true)
+                    }
+                    val recipe = if (block.saveItem != false) {
+                        saveCustomPowderRecipe(
+                            id = existingCustom?.id,
+                            name = mixName,
+                            entries = entries,
+                            customColorArgb = block.colorArgb,
+                            flameabilityHint = flameHint
+                        )
+                    } else {
+                        PowderRecipeRegistry.buildCustomRecipe(
+                            id = existingCustom?.id ?: "script_${System.currentTimeMillis()}",
+                            name = mixName,
+                            entries = entries,
+                            customColorArgb = block.colorArgb,
+                            flameabilityHint = flameHint
+                        )
+                    }
+                    val draft = PowderMixDraft.fromRecipe(recipe).copy(
+                        autoCraftOnMix = block.craftOnMix ?: (block.mode != "raw")
+                    )
+                    updatePowderMixDraft(draft)
+                    if (block.spawnNow != false) {
+                        startAutoPowderMix(
+                            mixName = recipe.name,
+                            entries = entries,
+                            autoCraftOnMix = draft.autoCraftOnMix,
+                            centerXOverride = block.posX,
+                            startYOverride = block.posY
+                        )
+                    }
+                    summaryParts += "Powder \"$mixName\""
+                }
+
+                ScriptBlockKind.FLUID_MIX -> {
+                    val pourItems = block.ingredients.mapNotNull { entry ->
+                        val matId = entry.materialId
+                        if (MaterialCatalog.phase(matId) != PhaseState.LIQUID) return@mapNotNull null
+                        val ml = when (block.unit) {
+                            ScriptAmountUnit.MILLILITERS -> entry.quantity.coerceIn(250, 60000)
+                            ScriptAmountUnit.GRAMS -> (entry.quantity * 100).coerceIn(250, 60000)
+                            ScriptAmountUnit.PERCENT -> {
+                                val totalBatchMl = (block.amount ?: 30000).coerceIn(500, 120000)
+                                val sumPct = block.ingredients.sumOf { it.quantity }.coerceAtLeast(1)
+                                ((totalBatchMl.toLong() * entry.quantity) / sumPct).toInt().coerceIn(250, 60000)
+                            }
+                        }
+                        AutoPourItem(materialId = matId, amountMl = ml)
+                    }
+                    if (pourItems.isNotEmpty()) {
+                        val preBlended = block.mode != "sequential"
+                        updateAutoPourDraft(
+                            AutoPourDraft(
+                                items = pourItems.map { AutoPourDraftEntry(it.materialId, it.amountMl) },
+                                preBlended = preBlended
+                            )
+                        )
+                        startAutoPourMix(
+                            items = pourItems,
+                            preBlended = preBlended,
+                            centerXOverride = block.posX,
+                            startYOverride = block.posY
+                        )
+                        summaryParts += "FluidMix (${pourItems.size} fluids)"
+                    }
+                }
+
+                ScriptBlockKind.FLUID -> {
+                    val fluidName = block.name?.takeIf { it.isNotBlank() } ?: "Script Fluid"
+                    val existingSpec = CustomFuelRegistry.getAllSpecs().firstOrNull {
+                        it.name.equals(fluidName, ignoreCase = true)
+                    }
+                    val targetSlot = existingSpec?.slotId
+                        ?: CustomFuelRegistry.allocateNextSlotId()
+                        ?: 46.toByte()
+
+                    val liquidIngs = block.ingredients.filter { MaterialCatalog.phase(it.materialId) == PhaseState.LIQUID }
+                    var spec = when {
+                        block.baseMaterialId != null -> {
+                            CustomFuelRegistry.specFromBaseMaterial(block.baseMaterialId, targetSlot, fluidName)
+                        }
+                        liquidIngs.isNotEmpty() -> {
+                            val totalW = liquidIngs.sumOf { it.quantity }.coerceAtLeast(1).toFloat()
+                            val dominant = liquidIngs.maxByOrNull { it.quantity }!!.materialId
+                            val domSpec = CustomFuelRegistry.specFromBaseMaterial(dominant, targetSlot, fluidName)
+                            var sumDens = 0f
+                            var sumVisc = 0f
+                            var sumFlash = 0f
+                            var sumBurn = 0f
+                            var sumBoil = 0f
+                            var sumFreeze = 0f
+                            var sumDefT = 0f
+                            var sumCp = 0f
+                            var sumCond = 0f
+                            var anyFlammable = false
+                            var rSum = 0f
+                            var gSum = 0f
+                            var bSum = 0f
+                            liquidIngs.forEach { e ->
+                                val w = e.quantity / totalW
+                                val sub = CustomFuelRegistry.specFromBaseMaterial(e.materialId, targetSlot, fluidName)
+                                sumDens += sub.density * w
+                                sumVisc += sub.viscosity * w
+                                sumFlash += sub.flashPointC * w
+                                sumBurn += sub.burnRatePerTick * w
+                                sumBoil += sub.boilingPointC * w
+                                sumFreeze += (sub.freezingPointC ?: -40f) * w
+                                sumDefT += sub.defaultTempC * w
+                                sumCp += sub.specificHeat * w
+                                sumCond += sub.thermalConductivity * w
+                                if (sub.isFlammable) anyFlammable = true
+                                rSum += ((sub.baseColor ushr 16) and 0xFF) * w
+                                gSum += ((sub.baseColor ushr 8) and 0xFF) * w
+                                bSum += (sub.baseColor and 0xFF) * w
+                            }
+                            val blendedColor = (0xFF shl 24) or
+                                (rSum.roundToInt().coerceIn(0, 255) shl 16) or
+                                (gSum.roundToInt().coerceIn(0, 255) shl 8) or
+                                bSum.roundToInt().coerceIn(0, 255)
+                            domSpec.copy(
+                                name = fluidName,
+                                baseColor = blendedColor,
+                                accentColor = FluidesScriptParser.brightenColor(blendedColor),
+                                density = sumDens.coerceIn(0.12f, 14.0f),
+                                viscosity = sumVisc.roundToInt().coerceIn(1, 10),
+                                flashPointC = sumFlash,
+                                burnRatePerTick = if (anyFlammable) sumBurn.coerceAtLeast(0.02f) else 0f,
+                                isFlammable = anyFlammable,
+                                boilingPointC = sumBoil,
+                                freezingPointC = sumFreeze,
+                                defaultTempC = sumDefT,
+                                specificHeat = sumCp.coerceIn(0.1f, 6.0f),
+                                thermalConductivity = sumCond.coerceIn(0.02f, 0.98f)
+                            )
+                        }
+                        existingSpec != null -> existingSpec.copy(name = fluidName)
+                        else -> CustomFuelRegistry.specFromBaseMaterial(MaterialType.KEROSENE.id, targetSlot, fluidName)
+                    }
+
+                    val col = block.colorArgb
+                    if (col != null) {
+                        spec = spec.copy(
+                            baseColor = col,
+                            accentColor = block.accentArgb ?: FluidesScriptParser.brightenColor(col)
+                        )
+                    } else if (block.accentArgb != null) {
+                        spec = spec.copy(accentColor = block.accentArgb)
+                    }
+
+                    val effectiveBurn = when {
+                        block.flammable == false -> 0f
+                        block.flameabilityXX != null -> FlameabilityMath.burnRateForXX(block.flameabilityXX)
+                        else -> spec.burnRatePerTick
+                    }
+                    val effectiveFlash = when {
+                        block.flashPointC != null -> block.flashPointC
+                        block.flameabilityYY != null -> FlameabilityMath.flashPointForYY(block.flameabilityYY)
+                        else -> spec.flashPointC
+                    }
+                    val effectiveFlammable = block.flammable
+                        ?: if (block.flameabilityXX != null || block.flameabilityYY != null) true else spec.isFlammable
+
+                    spec = spec.copy(
+                        formula = block.formula ?: spec.formula,
+                        density = block.density ?: spec.density,
+                        viscosity = block.viscosity ?: spec.viscosity,
+                        isFlammable = effectiveFlammable,
+                        burnRatePerTick = if (effectiveFlammable) effectiveBurn.coerceAtLeast(0.0002f) else 0f,
+                        flashPointC = effectiveFlash,
+                        autoIgnitionC = block.autoIgnitionC ?: spec.autoIgnitionC.coerceAtLeast(effectiveFlash + 25f),
+                        boilingPointC = block.boilingPointC ?: spec.boilingPointC,
+                        freezingPointC = block.freezingPointC ?: spec.freezingPointC,
+                        combustionTempC = block.burnTempC ?: spec.combustionTempC,
+                        defaultTempC = block.defaultTempC ?: spec.defaultTempC,
+                        specificHeat = block.specificHeat ?: spec.specificHeat,
+                        thermalConductivity = block.thermalConductivity ?: spec.thermalConductivity,
+                        flameColorStyle = block.flameColorStyle ?: spec.flameColorStyle,
+                        miscibility = block.miscibility ?: spec.miscibility,
+                        isOxidizer = block.isOxidizer ?: spec.isOxidizer,
+                        producesSmoke = block.producesSmoke ?: spec.producesSmoke,
+                        isRocketPropellant = block.isRocketPropellant ?: spec.isRocketPropellant,
+                        isCustomized = true
+                    )
+
+                    val savedSpec = if (existingSpec != null) {
+                        CustomFuelRegistry.updateSpec(app, spec)
+                        spec
+                    } else {
+                        CustomFuelRegistry.createNewSpec(app, spec)
+                    }
+                    val equippedEnum = MaterialCatalog.enumOrNull(savedSpec.slotId) ?: MaterialType.CUSTOM_FUEL_1
+                    val nextDraft = CustomFuelDraft(
+                        activeSlotId = savedSpec.slotId,
+                        creatingNew = false,
+                        spec = savedSpec
+                    )
+                    MixerDraftsStore.saveCustomFuelDraft(app, nextDraft)
+                    _uiState.update {
+                        it.copy(
+                            customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
+                            customFuelsVersion = it.customFuelsVersion + 1,
+                            customFuelDraft = nextDraft,
+                            selectedMaterial = equippedEnum,
+                            selectedMaterialId = savedSpec.slotId,
+                            lastDispensableMaterial = equippedEnum,
+                            lastDispensableMaterialId = savedSpec.slotId,
+                            toolMode = ToolMode.PEN
+                        )
+                    }
+                    if (block.spawnNow == true || block.posX != null || block.amount != null) {
+                        val sx = block.posX ?: (engine.width / 2)
+                        val sy = block.posY ?: 28
+                        val rad = (block.radius ?: 5).toFloat().coerceIn(1f, 16f)
+                        synchronized(engineLock) {
+                            engine.paintDisc(sx, sy, rad, savedSpec.slotId)
+                        }
+                    }
+                    summaryParts += "Fluid \"${savedSpec.name}\""
+                }
+
+                ScriptBlockKind.TAP -> {
+                    val dispenseId = block.baseMaterialId
+                        ?: block.ingredients.firstOrNull()?.materialId
+                        ?: _uiState.value.lastDispensableMaterialId
+                    val phase = MaterialCatalog.phase(dispenseId)
+                    if (phase == PhaseState.LIQUID || phase == PhaseState.POWDER) {
+                        val tx = block.posX ?: (engine.width / 2)
+                        val ty = block.posY ?: 28
+                        val rad = (block.radius ?: 2).toFloat().coerceIn(0f, 8f)
+                        synchronized(engineLock) {
+                            engine.paintTapDisc(tx, ty, rad, dispenseId)
+                        }
+                        summaryParts += "Tap (${MaterialCatalog.displayName(dispenseId).substringBefore(" (")})"
+                    }
+                }
+
+                ScriptBlockKind.SOLID, ScriptBlockKind.SCENE -> {
+                    val matId = block.baseMaterialId ?: block.ingredients.firstOrNull()?.materialId
+                    if (matId == MaterialType.CONCRETE.id || (block.colorArgb != null && matId == null)) {
+                        block.colorArgb?.let { BlockConfigRegistry.updateConcreteColor(app, it) }
+                    }
+                    if (matId == MaterialType.EXPLODER.id || block.power != null || block.sensitivity != null) {
+                        BlockConfigRegistry.updateExploderConfig(
+                            app,
+                            block.power ?: BlockConfigRegistry.exploderPower,
+                            block.sensitivity ?: BlockConfigRegistry.exploderSensitivity
+                        )
+                    }
+                    val targetDrawId = matId ?: if (block.power != null || block.sensitivity != null) {
+                        MaterialType.EXPLODER.id
+                    } else if (block.colorArgb != null) {
+                        MaterialType.CONCRETE.id
+                    } else null
+                    if (targetDrawId != null && (block.posX != null || block.spawnNow != false)) {
+                        val sx = block.posX ?: (engine.width / 2)
+                        val sy = block.posY ?: (engine.height / 2)
+                        val rad = (block.radius ?: 6).toFloat().coerceIn(0f, 24f)
+                        synchronized(engineLock) {
+                            engine.paintDisc(sx, sy, rad, targetDrawId)
+                            block.defaultTempC?.let { customT ->
+                                for (dy in -rad.roundToInt()..rad.roundToInt()) {
+                                    for (dx in -rad.roundToInt()..rad.roundToInt()) {
+                                        val px = sx + dx
+                                        val py = sy + dy
+                                        if (px in 0 until engine.width && py in 0 until engine.height) {
+                                            engine.temps[py * engine.width + px] = customT
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        summaryParts += MaterialCatalog.displayName(targetDrawId).substringBefore(" (")
+                    }
+                }
+            }
+        }
+
+        synchronized(engineLock) {
+            engine.renderPixels()
+            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+        }
+        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
+
+        _uiState.update {
+            it.copy(
+                showScriptSheet = false,
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                hasUnsavedChanges = true,
+                frameTick = it.frameTick + 1L,
+                statusBanner = if (summaryParts.isNotEmpty()) {
+                    "Script applied: ${summaryParts.joinToString(", ")}"
+                } else {
+                    "Script executed"
+                }
+            )
+        }
+        scheduleLiveSessionSave(debounceMs = 200L)
     }
 
     fun setHelpSheetVisible(visible: Boolean) {
@@ -1064,6 +1645,7 @@ class FluidesViewModel(
                 showAutoPourSheet = false,
                 showAutoPowderMixSheet = false,
                 showCustomFuelSheet = false,
+                showScriptSheet = false,
                 showSaveAsDialog = false,
                 showConcreteColorDialog = false,
                 showExploderConfigDialog = false
@@ -1155,10 +1737,13 @@ class FluidesViewModel(
         }
         val equippedId = savedSpec.slotId
         val equippedEnum = MaterialCatalog.enumOrNull(equippedId) ?: MaterialType.CUSTOM_FUEL_1
+        val savedDraft = CustomFuelDraft(activeSlotId = equippedId, creatingNew = false, spec = savedSpec)
+        MixerDraftsStore.saveCustomFuelDraft(app, savedDraft)
         _uiState.update {
             it.copy(
                 customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
                 customFuelsVersion = it.customFuelsVersion + 1,
+                customFuelDraft = savedDraft,
                 selectedMaterial = equippedEnum,
                 selectedMaterialId = equippedId,
                 lastDispensableMaterial = equippedEnum,
@@ -1175,13 +1760,21 @@ class FluidesViewModel(
     fun deleteCustomFuel(slotId: Byte) {
         val app = getApplication<Application>()
         if (!CustomFuelRegistry.deleteSpec(app, slotId)) return
+        val fallbackSpec = CustomFuelRegistry.getSpec(43) ?: CustomFuelRegistry.getAllSpecs().first()
         _uiState.update { state ->
             val resetSelection = state.selectedMaterialId == slotId
             val nextId = if (resetSelection) MaterialType.CUSTOM_FUEL_1.id else state.selectedMaterialId
             val nextEnum = if (resetSelection) MaterialType.CUSTOM_FUEL_1 else state.selectedMaterial
+            val nextDraft = if (state.customFuelDraft.activeSlotId == slotId) {
+                CustomFuelDraft(activeSlotId = fallbackSpec.slotId, creatingNew = false, spec = fallbackSpec)
+            } else {
+                state.customFuelDraft
+            }
+            MixerDraftsStore.saveCustomFuelDraft(app, nextDraft)
             state.copy(
                 customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
                 customFuelsVersion = state.customFuelsVersion + 1,
+                customFuelDraft = nextDraft,
                 selectedMaterial = nextEnum,
                 selectedMaterialId = nextId,
                 statusBanner = "Deleted custom fluid"
@@ -1190,21 +1783,35 @@ class FluidesViewModel(
     }
 
     fun resetLegacyCustomFuels() {
-        CustomFuelRegistry.resetLegacySlots(getApplication())
+        val app = getApplication<Application>()
+        CustomFuelRegistry.resetLegacySlots(app)
+        val curId = _uiState.value.customFuelDraft.activeSlotId
+        val refreshed = CustomFuelRegistry.getSpec(curId) ?: CustomFuelRegistry.getAllSpecs().first()
+        val nextDraft = CustomFuelDraft(activeSlotId = refreshed.slotId, creatingNew = false, spec = refreshed)
+        MixerDraftsStore.saveCustomFuelDraft(app, nextDraft)
         _uiState.update {
             it.copy(
                 customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
                 customFuelsVersion = it.customFuelsVersion + 1,
+                customFuelDraft = nextDraft,
                 statusBanner = "Reset default Blends A–D"
             )
         }
     }
 
-    fun saveCustomPowderRecipe(id: String?, name: String, entries: List<Pair<MaterialType, Int>>): PowderRecipe {
+    fun saveCustomPowderRecipe(
+        id: String?,
+        name: String,
+        entries: List<Pair<MaterialType, Int>>,
+        customColorArgb: Int? = null,
+        flameabilityHint: String? = null
+    ): PowderRecipe {
         val recipe = PowderRecipeRegistry.buildCustomRecipe(
             id = id ?: "custom_${System.currentTimeMillis()}",
             name = name,
-            entries = entries
+            entries = entries,
+            customColorArgb = customColorArgb,
+            flameabilityHint = flameabilityHint
         )
         val saved = PowderRecipeRegistry.saveCustomRecipe(getApplication(), recipe)
         _uiState.update {
@@ -1269,7 +1876,9 @@ class FluidesViewModel(
     fun startAutoPowderMix(
         mixName: String,
         entries: List<Pair<MaterialType, Int>>,
-        autoCraftOnMix: Boolean
+        autoCraftOnMix: Boolean,
+        centerXOverride: Int? = null,
+        startYOverride: Int? = null
     ) {
         val validEntries = entries.filter { it.first.phase == PhaseState.POWDER && it.second > 0 }
         if (validEntries.isEmpty()) return
@@ -1312,7 +1921,8 @@ class FluidesViewModel(
 
         autoPourJob = viewModelScope.launch {
             var sweepTick = 0
-            val centerX = engine.width / 2
+            val centerX = (centerXOverride ?: (engine.width / 2)).coerceIn(8, engine.width - 9)
+            val baseY = (startYOverride ?: 4).coerceIn(2, engine.height - 12)
             while (isActive && dropQueue.isNotEmpty()) {
                 val batchSize = 12
                 synchronized(engineLock) {
@@ -1322,7 +1932,7 @@ class FluidesViewModel(
                         attempts++
                         val mat = dropQueue.first()
                         val offsetX = ((attempts * 5 + sweepTick * 3) % 15) - 7
-                        val offsetY = 4 + (attempts % 4)
+                        val offsetY = baseY + (attempts % 4)
                         val swirlVx = (offsetX * -0.045f) + if ((sweepTick and 1) == 0) 0.10f else -0.10f
                         if (engine.spawnDropCell(
                                 x = centerX + offsetX,
@@ -1367,7 +1977,12 @@ class FluidesViewModel(
         }
     }
 
-    fun startAutoPourMix(items: List<AutoPourItem>, preBlended: Boolean) {
+    fun startAutoPourMix(
+        items: List<AutoPourItem>,
+        preBlended: Boolean,
+        centerXOverride: Int? = null,
+        startYOverride: Int? = null
+    ) {
         val validItems = items.filter { it.amountMl > 0 }
         if (validItems.isEmpty()) return
 
@@ -1408,7 +2023,8 @@ class FluidesViewModel(
 
         autoPourJob = viewModelScope.launch {
             var sweepTick = 0
-            val centerX = engine.width / 2
+            val centerX = (centerXOverride ?: (engine.width / 2)).coerceIn(8, engine.width - 9)
+            val baseY = (startYOverride ?: 4).coerceIn(2, engine.height - 12)
             while (isActive && dropQueue.isNotEmpty()) {
                 val batchSize = 14
                 var currentMatId: Byte? = null
@@ -1420,7 +2036,7 @@ class FluidesViewModel(
                         val matId = dropQueue.first()
                         currentMatId = matId
                         val offsetX = ((attempts * 5 + sweepTick * 3) % 13) - 6
-                        val offsetY = 4 + (attempts % 4)
+                        val offsetY = baseY + (attempts % 4)
                         val swirlVx = (offsetX * -0.055f) + if ((sweepTick and 1) == 0) 0.14f else -0.14f
                         if (engine.spawnDropCell(centerX + offsetX, offsetY, matId, swirlVx, 0.85f)) {
                             dropQueue.removeFirst()
