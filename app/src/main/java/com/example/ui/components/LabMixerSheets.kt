@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
@@ -401,6 +403,8 @@ fun CustomFuelDesignerSheet(
     onSaveCustomFuel: (spec: CustomFuelSpec, saveAsNew: Boolean) -> Unit,
     onDeleteCustomFuel: (slotId: Byte) -> Unit = {},
     onResetLegacySlots: () -> Unit = {},
+    onExportCustomFuel: (CustomFuelSpec) -> Unit = {},
+    onImportCustomItem: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -681,6 +685,38 @@ fun CustomFuelDesignerSheet(
                             .heightIn(min = 48.dp)
                             .testTag("custom_fuel_slot_${spec.slotId.toInt()}")
                     )
+                }
+            }
+
+            // Single custom fluid Export & Import bar
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val targetSlot = if (creatingNew) (nextFreeSlot ?: activeSlotId.toByte()) else activeSlotId.toByte()
+                        onExportCustomFuel(buildSpecForTarget(targetSlot))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("export_custom_fuel_button")
+                ) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export Fluid", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onImportCustomItem,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("import_custom_fuel_button")
+                ) {
+                    Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import Fluid", maxLines = 1)
                 }
             }
 
@@ -1116,6 +1152,8 @@ fun AutoPowderMixSheet(
         PowderRecipeRegistry.buildCustomRecipe(id ?: "custom_${System.currentTimeMillis()}", name, entries, col, hint)
     },
     onDeleteCustomPowderRecipe: (id: String) -> Unit = {},
+    onExportCustomPowder: (PowderRecipe) -> Unit = {},
+    onImportCustomItem: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1292,6 +1330,54 @@ fun AutoPowderMixSheet(
                             )
                         }
                     }
+                }
+            }
+
+            // Single custom powder Export & Import bar
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val exportTarget = if (isCustomMode) {
+                            PowderRecipeRegistry.buildCustomRecipe(
+                                id = if (selectedRecipe.isCustom) selectedRecipe.id else "custom_${System.currentTimeMillis()}",
+                                name = customMixName.ifBlank { "Custom Powder Mix" },
+                                entries = ingredientsState,
+                                customColorArgb = draft.customColorArgb,
+                                flameabilityHint = draft.flameabilityHint
+                            )
+                        } else {
+                            PowderRecipeRegistry.buildCustomRecipe(
+                                id = "custom_${selectedRecipe.id}",
+                                name = selectedRecipe.name,
+                                entries = ingredientsState,
+                                customColorArgb = selectedRecipe.customColorArgb ?: selectedRecipe.targetMaterial.baseColor,
+                                flameabilityHint = selectedRecipe.targetMaterial.effectiveFlameabilityCode()
+                            )
+                        }
+                        onExportCustomPowder(exportTarget)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("export_custom_powder_button")
+                ) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export Mix", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onImportCustomItem,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("import_custom_powder_button")
+                ) {
+                    Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import Mix", maxLines = 1)
                 }
             }
 

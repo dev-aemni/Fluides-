@@ -100,6 +100,22 @@ object BlockConfigRegistry {
             ?.apply()
     }
 
+    fun toJsonObject(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("concreteBaseColor", concreteBaseColor)
+        put("concreteAccentColor", concreteAccentColor)
+        put("exploderPower", exploderPower)
+        put("exploderSensitivity", exploderSensitivity)
+    }
+
+    fun restoreFromJsonObject(context: Context?, obj: org.json.JSONObject) {
+        val base = obj.optInt("concreteBaseColor", DEFAULT_CONCRETE_BASE)
+        val accent = obj.optInt("concreteAccentColor", deriveAccentColor(base))
+        val power = obj.optInt("exploderPower", DEFAULT_EXPLODER_POWER).coerceIn(1, 10)
+        val sensitivity = obj.optInt("exploderSensitivity", DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
+        updateConcreteColor(context, base, accent)
+        updateExploderConfig(context, power, sensitivity)
+    }
+
     fun loadFromPrefs(context: Context) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

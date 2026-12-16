@@ -21,8 +21,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.BackupCodec
 import com.example.data.SimulationPageEntity
+import com.example.simulation.AppReleaseInfo
+import com.example.simulation.CustomFuelSpec
 import com.example.simulation.HelpContextProvider
+import com.example.simulation.PowderRecipe
 import com.example.ui.FluidesScreen
 import com.example.ui.FluidesViewModel
 import com.example.ui.WelcomeHomeScreen
@@ -30,6 +34,7 @@ import com.example.ui.components.CreatePageDialog
 import com.example.ui.components.DeletePageWarningDialog
 import com.example.ui.components.EditPageDialog
 import com.example.ui.components.HelpGuideSheet
+import com.example.ui.components.MainMenuSettingsDialog
 import com.example.ui.theme.FluidesTheme
 import com.example.ui.theme.FluidesWelcomeTheme
 
@@ -66,6 +71,8 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
     }
 
     var pendingExportPage by remember { mutableStateOf<SimulationPageEntity?>(null) }
+    var pendingExportCustomFluid by remember { mutableStateOf<CustomFuelSpec?>(null) }
+    var pendingExportCustomPowder by remember { mutableStateOf<PowderRecipe?>(null) }
 
     val exportFludsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -77,11 +84,47 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
         }
     }
 
+    val exportCustomFluidLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val spec = pendingExportCustomFluid
+        pendingExportCustomFluid = null
+        if (uri != null && spec != null) {
+            viewModel.exportSingleCustomFluid(spec, uri, context.contentResolver)
+        }
+    }
+
+    val exportCustomPowderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val recipe = pendingExportCustomPowder
+        pendingExportCustomPowder = null
+        if (uri != null && recipe != null) {
+            viewModel.exportSingleCustomPowder(recipe, uri, context.contentResolver)
+        }
+    }
+
+    val exportFullMetadataLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportFullAppMetadata(uri, context.contentResolver)
+        }
+    }
+
     val importFludsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             viewModel.importProjectFluds(uri, context.contentResolver, openImmediately = true)
+        }
+    }
+
+    val importBackupOrItemLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackupOrItem(uri, context.contentResolver, openProjectIfSingle = false)
         }
     }
 
@@ -95,11 +138,25 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
 
     fun launchExportFluds(page: SimulationPageEntity) {
         pendingExportPage = page
-        val safeName = page.name
-            .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
-            .trim('_')
-            .ifBlank { "fluides_project" }
+        val safeName = BackupCodec.safeFilenamePart(page.name, "fluides_project")
         exportFludsLauncher.launch("$safeName.fluds")
+    }
+
+    fun launchExportCustomFluid(spec: CustomFuelSpec) {
+        pendingExportCustomFluid = spec
+        val safeName = BackupCodec.safeFilenamePart(spec.name, "custom_fluid")
+        exportCustomFluidLauncher.launch("$safeName.fludsfuel")
+    }
+
+    fun launchExportCustomPowder(recipe: PowderRecipe) {
+        pendingExportCustomPowder = recipe
+        val safeName = BackupCodec.safeFilenamePart(recipe.name, "custom_powder")
+        exportCustomPowderLauncher.launch("$safeName.fludspowder")
+    }
+
+    fun launchExportFullMetadata() {
+        val safeVer = BackupCodec.safeFilenamePart(AppReleaseInfo.appVersionName, "2.0.0")
+        exportFullMetadataLauncher.launch("fluides_backup_v$safeVer.fludsbackup")
     }
 
     if (state.showHomeMenu) {
@@ -117,8 +174,21 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
                 onEditProjectClick = viewModel::startEditingPage,
                 onDeleteProjectClick = viewModel::requestDeletePage,
                 onHelpClick = { viewModel.setHelpSheetVisible(true) },
-                onCopyHelpContextClick = ::copyHelpContext
+                onCopyHelpContextClick = ::copyHelpContext,
+                onSettingsClick = { viewModel.setHomeSettingsDialogVisible(true) }
             )
+
+            if (state.showHomeSettingsDialog) {
+                MainMenuSettingsDialog(
+                    savedProjectsCount = pages.size,
+                    customFluidsCount = state.customFuelSpecs.count { it.isCustomized },
+                    customPowdersCount = state.powderRecipes.count { it.isCustom },
+                    savedScriptsCount = state.savedScripts.size,
+                    onExportAppMetadata = ::launchExportFullMetadata,
+                    onImportAppMetadata = { importBackupOrItemLauncher.launch(arrayOf("*/*")) },
+                    onDismiss = { viewModel.setHomeSettingsDialogVisible(false) }
+                )
+            }
 
             if (state.showCreatePageDialog) {
                 CreatePageDialog(
@@ -160,7 +230,10 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
                 onCopyHelpContext = ::copyHelpContext,
                 onExportActiveFluds = {
                     state.activePage?.let(::launchExportFluds)
-                }
+                },
+                onExportCustomFluid = ::launchExportCustomFluid,
+                onExportCustomPowder = ::launchExportCustomPowder,
+                onImportCustomItem = { importBackupOrItemLauncher.launch(arrayOf("*/*")) }
             )
 
             if (state.showHelpSheet) {

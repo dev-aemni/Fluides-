@@ -1,5 +1,7 @@
 # Fluides — 2D Thermodynamic Fluid, Powder & Reaction Sandbox
 
+**App version 2.0.0** — **Acids Worksave**
+
 > **How Fluides Works & Color Key:** Fluides is a 2D falling-sand, thermodynamic liquid, reactive powder, and chemical element sandbox. Draw, pour, heat, freeze, sort liquids by density, craft dry powders, and trigger chemical or nuclear reactions — **every material name in this Help menu is colored in its exact in-game simulation color.**
 
 ---
@@ -10,7 +12,8 @@
 - **Start**: Launches straight into your active chamber (`Blank Page` by default on launch).
 - **Saved Projects**: Browse all saved blueprints (shows live thumbnail preview, particle count, ambient temperature, gravity, and last saved time). Tap any card to load a clean copy of its saved blueprint state.
 - **New Project**: Create a fresh blueprint from 6 starter templates (`Blank Chamber`, `Rocket Engine Nozzle`, `Hydrocarbon Density Tower`, `Magma vs. Cryo Boiler`, `Hypergolic Propellant Lab`, `Powder & Spark Lab`) with custom ambient temperature (`-150°C` to `200°C`) and gravity (`Earth 1G`, `Lunar 0.35G`, `Zero-G`, `Inverted -1G`).
-- **Import / Export `.fluds`**: Share or back up any project as a portable `.fluds` file using the system file picker (no extra permissions needed).
+- **Import / Export `.fluds` & Single Custom Items**: Share or back up any project as `.fluds`, and export or import any custom fluid (`.fludsfuel`) or custom powder mix (`.fludspowder`) singly via the system file picker (no extra permissions needed).
+- **Settings & Full App Metadata Backup**: Open **Settings** on the Main Menu to export or restore all app metadata in one `.fludsbackup` file (saved projects, custom fluids, custom powder mixes, saved scripts, block colors, and mixer drafts).
 - **Help**: Opens this complete in-game reference manual.
 - **Copy Help Context**: Copies this complete reference manual to your clipboard.
 
@@ -21,7 +24,7 @@
 - **Tap (Yellow Tap Icon)**: Pick any fluid or powder and draw a yellow Tap valve that continuously releases that fluid or powder from itself until erased.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
 - **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Corrosive Liquids`, `Coolants`, `Fire & Sparks`, `Solids`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 102-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
+- **All (Material Palette)**: Opens the full 106-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
 - **Quick Shortcuts Row (`Water`, `Wall`, `Flame`, `Mix`)**: Instant 1-tap shortcuts to `Water`, `Brick Wall`, `Flame`, and `Auto Powder Mix`, plus contextual **Color** / **Tune** buttons when `Solid Concrete` or `Exploder Block` is active.
 - **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the live chamber cleanly.
 
@@ -90,7 +93,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 
 ---
 
-## 4. Complete Material Catalog (102 Built-In Selectable Items + 25 Custom Blend Slots & 10 Automatic States)
+## 4. Complete Material Catalog (106 Built-In Selectable Items + 25 Custom Blend Slots & 10 Automatic States)
 
 ### Category 1: Fuels & Oils (19)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns slowly top-down with clean orange-gold flame.
@@ -113,7 +116,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Mineral Oil** (`C₁₈H₃₈`) — `Flameability 17/39` — `ρ 0.85` • `HYDROCARBON` • Refined dielectric hydrocarbon oil; calm non-volatile insulator fluid floating cleanly on `Water`.
 - **Tree Sap** (`C₁₀H₁₆O`) — `Flameability 16/33` — `ρ 1.06` • `HYDROCARBON` • Sticky golden natural resin (`viscosity 7`); flows slowly, chars on `Sulfuric Acid` contact, and burns with warm amber flames.
 
-### Category 2: Base & Metal Powders (15)
+### Category 2: Base & Metal Powders (18)
 - **Silica Sand** (`SiO₂(p)`) — Non-flammable — `ρ 2.65` • Granular quartz; forms natural cones, sinks in water, fuses into `Lab Glass` at `1,450°C+`.
 - **Wood Sawdust** (`Cellulose`) — `Flameability 21/40` — `ρ 0.45` • Combustible wood dust; floats on water and leaves `Wood Ash` + smoke.
 - **Coal Dust** (`C(s)`) — `Flameability 10/44` — `ρ 1.35` • Dense carbon dust; sinks in water and sustains `1,380°C` ember combustion when dry.
@@ -129,6 +132,9 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Clay** (`Al₂Si₂O₅`) — Non-flammable — `ρ 2.15` • Cohesive natural mineral clay; holds steep damp banks against `Water` and kiln-bakes into solid `Brick Wall` above `950°C`.
 - **Salt** (`NaCl`) — Non-flammable — `ρ 2.16` • Natural halite salt crystals; dissolves cleanly into `Water` forming `Heavy Brine` and melts adjacent `Ice` down to `-12°C`.
 - **Chalk** (`CaCO₃`) — Non-flammable — `ρ 2.71` • Porous limestone calcium carbonate powder; fizzes vigorously with CO₂ bubbles on contact with any acid.
+- **Soil** (`Humus`) — Non-flammable — `ρ 1.38` • Natural organic garden topsoil; soaks up nearby `Water` to form cohesive `Mud` and scorches into `Wood Ash` + smoke above `750°C`.
+- **Mud** (`Soil(aq)`) — Non-flammable — `ρ 1.65` • Thick cohesive wet mud (`viscosity 9`); holds dense slumped piles, steams dry back into `Soil` above `108°C`, and bakes into `Brick Wall` above `950°C`.
+- **Snow** (`H₂O(s)`) — Non-flammable — `ρ 0.45` • Fluffy `-6°C` natural snow crystals; drifts gently, cools hot surfaces, extinguishes flames, and melts into `Water` above `2°C` (or `-12°C` with `Salt` or `Heavy Brine`).
 
 ### Category 3: Oxidisers (6)
 - **Hydrox (LH₂/LOX)** (`2H₂ + O₂`) — `Flameability 52/02` — `ρ 0.35` • `CRYOGEN` • Self-oxidising cryogenic propellant (`-190°C`); detonates into white-cyan `Rocket Exhaust`.
@@ -144,7 +150,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Hydrochloric Acid** (`HCl`) — Non-flammable — `ρ 1.18` • `AQUEOUS` • Strong mineral acid; rapidly dissolves reactive metals (`Aluminum`, `Steel`, `Gallium`) with vigorous H₂ fizzing and effervesces briskly on `Chalk`, while sparing stone and organics.
 - **Citric Acid** (`C₆H₈O₇`) — Non-flammable — `ρ 1.24` • `AQUEOUS` • Mild organic citrus acid; fizzes briskly with CO₂ bubbles on `Chalk` while gently etching reactive metals and leaving stone, glass, and organics untouched.
 
-### Category 4: Coolants & Heavy Fluids (8)
+### Category 4: Coolants & Heavy Fluids (9)
 - **Water** (`H₂O`) — Non-flammable — `ρ 1.00` • `AQUEOUS` • High heat capacity coolant; freezes at `0°C`, releases subtle ambient vapor, boils at `100°C`, extinguishes fire, wets powders inert.
 - **Liquid Nitrogen** (`LN₂`) — Non-flammable — `ρ 0.81` • `CRYOGEN` • Extreme `-196°C` cryogen; flash-freezes water and cools lava.
 - **Liquid Mercury** (`Hg`) — Non-flammable — `ρ 13.53` • `METAL` • Ultra-dense shimmering liquid metal; sinks beneath `Lava` and conducts heat rapidly (`88%`).
@@ -153,6 +159,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 - **Silicone Oil** (`PDMS`) — `Flameability 11/53` — `ρ 0.97` • `HYDROCARBON` • High-temperature thermal bath oil (`315°C` flash, `380°C` boil) for high-heat cooling baths.
 - **Liquid Gallium** (`Ga(l)`) — Non-flammable — `ρ 6.09` • `METAL` • Mirror-silver liquid metal molten at hand warmth (`34°C`); freezes back into `Solid Gallium` below `28°C`.
 - **Heavy Brine** (`NaCl(aq)`) — Non-flammable — `ρ 1.21` • `AQUEOUS` • Dense salt-saturated coolant; sinks beneath freshwater, resists freezing to `-21°C`, and triggers alkali water blasts.
+- **Honey** (`C₆H₁₂O₆`) — Non-flammable — `ρ 1.42` • `AQUEOUS` • Thick golden amber nectar (`viscosity 9`); sinks slowly under `Water`, mixes gradually, and reacts with `Sulfuric Acid` or `210°C+` heat into foaming carbon.
 
 ### Category 5: Reactive & Craft Powders (10)
 - **Blast Powder** (`Ox+C+S`) — `Flameability 93/40` — `ρ 1.70` • Fast-burning powder; emits a localized radial shockwave & sparks when dry (inert when wet).

@@ -388,35 +388,115 @@ object CustomFuelRegistry {
         }
     }
 
+    fun specToJsonObject(s: CustomFuelSpec): JSONObject {
+        val obj = JSONObject()
+        obj.put("slotId", s.slotId.toInt())
+        obj.put("name", s.name)
+        obj.put("formula", s.formula)
+        obj.put("baseColor", s.baseColor)
+        obj.put("accentColor", s.accentColor)
+        obj.put("density", s.density.toDouble())
+        obj.put("viscosity", s.viscosity)
+        obj.put("flashPointC", s.flashPointC.toDouble())
+        obj.put("autoIgnitionC", s.autoIgnitionC.toDouble())
+        obj.put("boilingPointC", s.boilingPointC.toDouble())
+        obj.put("combustionTempC", s.combustionTempC.toDouble())
+        obj.put("burnRatePerTick", s.burnRatePerTick.toDouble())
+        obj.put("flameColorStyle", s.flameColorStyle.toInt())
+        obj.put("miscibility", s.miscibility.name)
+        obj.put("producesSmoke", s.producesSmoke)
+        obj.put("isOxidizer", s.isOxidizer)
+        obj.put("isCustomized", s.isCustomized)
+        obj.put("isFlammable", s.isFlammable)
+        obj.put("defaultTempC", s.defaultTempC.toDouble())
+        obj.put("specificHeat", s.specificHeat.toDouble())
+        obj.put("thermalConductivity", s.thermalConductivity.toDouble())
+        if (s.freezingPointC != null) obj.put("freezingPointC", s.freezingPointC.toDouble()) else obj.put("freezingPointC", JSONObject.NULL)
+        obj.put("isRocketPropellant", s.isRocketPropellant)
+        if (s.baseMaterialName != null) obj.put("baseMaterialName", s.baseMaterialName)
+        return obj
+    }
+
+    fun specFromJsonObject(obj: JSONObject, fallbackSlotId: Byte = FIRST_DYNAMIC_SLOT_ID.toByte()): CustomFuelSpec? {
+        val name = obj.optString("name", "").trim()
+        if (name.isBlank() && !obj.has("density")) return null
+        val rawSlot = obj.optInt("slotId", fallbackSlotId.toInt()).toByte()
+        val resolvedSlot = if (isCustomId(rawSlot)) rawSlot else fallbackSlotId
+        val fallback = defaultSpecs.firstOrNull { it.slotId == resolvedSlot } ?: defaultSpecs.first()
+        val burnRate = obj.optDouble("burnRatePerTick", fallback.burnRatePerTick.toDouble()).toFloat()
+        val flammable = if (obj.has("isFlammable")) obj.optBoolean("isFlammable", true) else burnRate > 0f
+        val freezeVal = if (obj.has("freezingPointC") && !obj.isNull("freezingPointC")) {
+            obj.optDouble("freezingPointC", -40.0).toFloat()
+        } else {
+            fallback.freezingPointC
+        }
+        val baseMatStr = if (obj.has("baseMaterialName") && !obj.isNull("baseMaterialName")) {
+            obj.optString("baseMaterialName", "").ifBlank { null }
+        } else {
+            fallback.baseMaterialName
+        }
+        return CustomFuelSpec(
+            slotId = resolvedSlot,
+            name = name.ifBlank { fallback.name },
+            formula = obj.optString("formula", fallback.formula),
+            baseColor = obj.optInt("baseColor", fallback.baseColor),
+            accentColor = obj.optInt("accentColor", fallback.accentColor),
+            density = obj.optDouble("density", fallback.density.toDouble()).toFloat().coerceIn(0.12f, 14.0f),
+            viscosity = obj.optInt("viscosity", fallback.viscosity).coerceIn(1, 10),
+            flashPointC = obj.optDouble("flashPointC", fallback.flashPointC.toDouble()).toFloat(),
+            autoIgnitionC = obj.optDouble("autoIgnitionC", fallback.autoIgnitionC.toDouble()).toFloat(),
+            boilingPointC = obj.optDouble("boilingPointC", fallback.boilingPointC.toDouble()).toFloat(),
+            combustionTempC = obj.optDouble("combustionTempC", fallback.combustionTempC.toDouble()).toFloat(),
+            burnRatePerTick = burnRate.coerceIn(0f, 8.0f),
+            flameColorStyle = obj.optInt("flameColorStyle", fallback.flameColorStyle.toInt()).toByte(),
+            miscibility = runCatching {
+                MiscibilityGroup.valueOf(obj.optString("miscibility", fallback.miscibility.name))
+            }.getOrDefault(fallback.miscibility),
+            producesSmoke = obj.optBoolean("producesSmoke", fallback.producesSmoke),
+            isOxidizer = obj.optBoolean("isOxidizer", fallback.isOxidizer),
+            isCustomized = obj.optBoolean("isCustomized", true),
+            isFlammable = flammable,
+            defaultTempC = obj.optDouble("defaultTempC", fallback.defaultTempC.toDouble()).toFloat(),
+            specificHeat = obj.optDouble("specificHeat", fallback.specificHeat.toDouble()).toFloat(),
+            thermalConductivity = obj.optDouble("thermalConductivity", fallback.thermalConductivity.toDouble()).toFloat(),
+            freezingPointC = freezeVal,
+            isRocketPropellant = obj.optBoolean("isRocketPropellant", fallback.isRocketPropellant),
+            baseMaterialName = baseMatStr
+        )
+    }
+
+    fun importSingleSpec(context: Context?, spec: CustomFuelSpec): CustomFuelSpec {
+        val existingAtSlot = getSpec(spec.slotId)
+        val targetSlot: Byte = when {
+            existingAtSlot == null && isCustomId(spec.slotId) -> spec.slotId
+            existingAtSlot != null && !existingAtSlot.isCustomized -> spec.slotId
+            existingAtSlot != null && existingAtSlot.name.equals(spec.name, ignoreCase = true) -> spec.slotId
+            else -> allocateNextSlotId() ?: spec.slotId
+        }
+        val normalized = spec.copy(slotId = targetSlot, isCustomized = true)
+        updateSpec(context, normalized)
+        return normalized
+    }
+
+    fun replaceAllSpecs(context: Context?, importedSpecs: List<CustomFuelSpec>) {
+        val merged = linkedMapOf<Byte, CustomFuelSpec>()
+        defaultSpecs.forEach { merged[it.slotId] = it }
+        importedSpecs.forEach { spec ->
+            if (isCustomId(spec.slotId)) {
+                merged[spec.slotId] = spec
+            }
+        }
+        val nextList = merged.values.sortedBy { it.slotId.toInt() }
+        specsList = nextList
+        specsById = buildLookup(nextList)
+        catalogVersion++
+        context?.let { saveToPrefs(it, nextList) }
+    }
+
     fun serializeSpecsToJsonArray(list: List<CustomFuelSpec> = specsList): JSONArray {
         val arr = JSONArray()
         list.forEach { s ->
-            val obj = JSONObject()
-            obj.put("slotId", s.slotId.toInt())
-            obj.put("name", s.name)
-            obj.put("formula", s.formula)
-            obj.put("baseColor", s.baseColor)
-            obj.put("accentColor", s.accentColor)
-            obj.put("density", s.density.toDouble())
-            obj.put("viscosity", s.viscosity)
-            obj.put("flashPointC", s.flashPointC.toDouble())
-            obj.put("autoIgnitionC", s.autoIgnitionC.toDouble())
-            obj.put("boilingPointC", s.boilingPointC.toDouble())
-            obj.put("combustionTempC", s.combustionTempC.toDouble())
-            obj.put("burnRatePerTick", s.burnRatePerTick.toDouble())
-            obj.put("flameColorStyle", s.flameColorStyle.toInt())
-            obj.put("miscibility", s.miscibility.name)
-            obj.put("producesSmoke", s.producesSmoke)
-            obj.put("isOxidizer", s.isOxidizer)
-            obj.put("isCustomized", s.isCustomized)
-            obj.put("isFlammable", s.isFlammable)
-            obj.put("defaultTempC", s.defaultTempC.toDouble())
-            obj.put("specificHeat", s.specificHeat.toDouble())
-            obj.put("thermalConductivity", s.thermalConductivity.toDouble())
-            if (s.freezingPointC != null) obj.put("freezingPointC", s.freezingPointC.toDouble()) else obj.put("freezingPointC", JSONObject.NULL)
-            obj.put("isRocketPropellant", s.isRocketPropellant)
-            if (s.baseMaterialName != null) obj.put("baseMaterialName", s.baseMaterialName)
-            arr.put(obj)
+            arr.put(specToJsonObject(s))
         }
         return arr
     }

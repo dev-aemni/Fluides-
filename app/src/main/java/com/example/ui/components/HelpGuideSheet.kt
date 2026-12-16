@@ -59,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
+import com.example.simulation.AppReleaseInfo
 import com.example.simulation.HelpContextProvider
 import com.example.simulation.MaterialType
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -160,6 +161,11 @@ fun HelpGuideSheet(
                                         text = "Fluides Reference Guide",
                                         style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "App version ${AppReleaseInfo.appVersionName} • ${AppReleaseInfo.CURRENT_RELEASE_TITLE}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = "How it works, Flameability XX/YY & color-matched materials",

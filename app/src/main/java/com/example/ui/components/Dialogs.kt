@@ -21,7 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -50,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
+import com.example.simulation.AppReleaseInfo
 import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.MaterialCatalog
@@ -431,6 +435,7 @@ fun MaterialSpecsDialog(
     onCustomizeConcrete: (() -> Unit)? = null,
     onConfigureExploder: (() -> Unit)? = null,
     onEditCustomFluid: (() -> Unit)? = null,
+    onExportCustomFluid: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val isCustom = CustomFuelRegistry.isCustomId(materialId)
@@ -546,6 +551,18 @@ fun MaterialSpecsDialog(
                         Spacer(Modifier.width(6.dp))
                         Text("Tune in Custom Fluid Designer")
                     }
+                    if (onExportCustomFluid != null) {
+                        OutlinedButton(
+                            onClick = onExportCustomFluid,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("specs_export_custom_fluid_button")
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Export This Custom Fluid")
+                        }
+                    }
                 }
             }
         },
@@ -557,6 +574,105 @@ fun MaterialSpecsDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+fun MainMenuSettingsDialog(
+    savedProjectsCount: Int,
+    customFluidsCount: Int,
+    customPowdersCount: Int,
+    savedScriptsCount: Int,
+    onExportAppMetadata: () -> Unit,
+    onImportAppMetadata: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text("Settings & App Backup")
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Text(
+                            text = "Fluides — ${AppReleaseInfo.CURRENT_RELEASE_TITLE}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "App version ${AppReleaseInfo.appVersionName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Full App Metadata Backup",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "Back up or restore all $savedProjectsCount saved projects, $customFluidsCount custom fluids, $customPowdersCount custom powder mixes, $savedScriptsCount saved scripts, block colors, and mixer drafts in one file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Button(
+                    onClick = onExportAppMetadata,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_export_metadata_button")
+                ) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export Full App Metadata")
+                }
+
+                OutlinedButton(
+                    onClick = onImportAppMetadata,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_import_metadata_button")
+                ) {
+                    Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import App Metadata / Item")
+                }
+
+                Text(
+                    text = "Tip: You can also export any custom fluid or powder mix singly from the Custom Fluid Designer or Auto Powder Mix sheet.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("settings_close_button")
+            ) {
+                Text("Done")
             }
         }
     )

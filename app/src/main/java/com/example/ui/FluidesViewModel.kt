@@ -12,10 +12,12 @@ import android.net.Uri
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.BackupCodec
 import com.example.data.FluidesDatabase
 import com.example.data.GridCodec
 import com.example.data.LiveSessionSnapshot
 import com.example.data.LiveSessionStore
+import com.example.data.ParsedImportPayload
 import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.data.SimulationRepository
@@ -130,6 +132,7 @@ data class FluidesUiState(
     val scriptDraftText: String = FluidesScriptSamples.DEFAULT_SCRIPT,
     val savedScripts: List<SavedFluidesScript> = emptyList(),
     val showHomeMenu: Boolean = true,
+    val showHomeSettingsDialog: Boolean = false,
     val showHelpSheet: Boolean = false,
     val selectedQuickCategory: MaterialCategory? = null,
     val isAutoPouring: Boolean = false,
@@ -1660,6 +1663,209 @@ class FluidesViewModel(
         }
     }
 
+    fun setHomeSettingsDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showHomeSettingsDialog = visible) }
+    }
+
+    fun exportSingleCustomFluid(spec: CustomFuelSpec, uri: Uri, contentResolver: ContentResolver) {
+        viewModelScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    val payload = BackupCodec.exportSingleCustomFluid(spec)
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (success) "Exported custom fluid \"${spec.name}\"" else "Could not export custom fluid"
+                )
+            }
+        }
+    }
+
+    fun exportSingleCustomPowder(recipe: PowderRecipe, uri: Uri, contentResolver: ContentResolver) {
+        viewModelScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    val payload = BackupCodec.exportSingleCustomPowder(recipe)
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (success) "Exported custom powder \"${recipe.name}\"" else "Could not export custom powder"
+                )
+            }
+        }
+    }
+
+    fun exportFullAppMetadata(uri: Uri, contentResolver: ContentResolver) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val active = _uiState.value.activePage
+            val liveSnapshotPage = if (!_uiState.value.showHomeMenu && active != null) {
+                withContext(Dispatchers.Default) { snapshotEngineForExport(active) }
+            } else {
+                null
+            }
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    val allPages = repository.getAllPagesSnapshot().map { p ->
+                        if (liveSnapshotPage != null && p.id == liveSnapshotPage.id) liveSnapshotPage else p
+                    }
+                    val payload = BackupCodec.exportFullAppMetadata(
+                        context = app,
+                        pages = allPages,
+                        activePageName = active?.name
+                    )
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (success) "Exported full app metadata backup" else "Could not export app backup"
+                )
+            }
+        }
+    }
+
+    fun importBackupOrItem(
+        uri: Uri,
+        contentResolver: ContentResolver,
+        openProjectIfSingle: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val parsed = withContext(Dispatchers.IO) {
+                try {
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: return@withContext null
+                    BackupCodec.parseAnyImport(text, app)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            when (parsed) {
+                null -> {
+                    _uiState.update { it.copy(statusBanner = "Invalid or unsupported Fluides backup file") }
+                }
+                is ParsedImportPayload.SingleCustomFluid -> {
+                    val imported = CustomFuelRegistry.importSingleSpec(app, parsed.spec)
+                    val nextDraft = CustomFuelDraft(activeSlotId = imported.slotId, creatingNew = false, spec = imported)
+                    MixerDraftsStore.saveCustomFuelDraft(app, nextDraft)
+                    val importedEnum = MaterialCatalog.enumOrNull(imported.slotId) ?: MaterialType.CUSTOM_FUEL_1
+                    _uiState.update {
+                        it.copy(
+                            customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
+                            customFuelsVersion = it.customFuelsVersion + 1,
+                            customFuelDraft = nextDraft,
+                            selectedMaterial = importedEnum,
+                            selectedMaterialId = imported.slotId,
+                            lastDispensableMaterial = importedEnum,
+                            lastDispensableMaterialId = imported.slotId,
+                            statusBanner = "Imported custom fluid \"${imported.name}\""
+                        )
+                    }
+                    scheduleLiveSessionSave()
+                }
+                is ParsedImportPayload.SingleCustomPowder -> {
+                    val imported = PowderRecipeRegistry.importCustomRecipe(app, parsed.recipe)
+                    val nextDraft = PowderMixDraft.fromRecipe(imported).copy(autoCraftOnMix = _uiState.value.powderMixDraft.autoCraftOnMix)
+                    MixerDraftsStore.savePowderMixDraft(app, nextDraft)
+                    _uiState.update {
+                        it.copy(
+                            powderRecipes = PowderRecipeRegistry.allRecipes(),
+                            powderMixDraft = nextDraft,
+                            statusBanner = "Imported custom powder \"${imported.name}\""
+                        )
+                    }
+                }
+                is ParsedImportPayload.SingleFludsProject -> {
+                    val newId = withContext(Dispatchers.IO) { repository.importPage(parsed.page) }
+                    val savedPage = withContext(Dispatchers.IO) { repository.getPage(newId) }
+                    if (savedPage != null && openProjectIfSingle) {
+                        loadPageIntoEngine(savedPage)
+                        _uiState.update {
+                            it.copy(
+                                customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
+                                customFuelsVersion = it.customFuelsVersion + 1,
+                                showHomeMenu = false,
+                                statusBanner = "Imported \"${savedPage.name}\""
+                            )
+                        }
+                        scheduleLiveSessionSave()
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
+                                customFuelsVersion = it.customFuelsVersion + 1,
+                                statusBanner = "Imported project \"${parsed.page.name}\""
+                            )
+                        }
+                    }
+                }
+                is ParsedImportPayload.FullMetadataBackup -> {
+                    val backup = parsed.backup
+                    CustomFuelRegistry.replaceAllSpecs(app, backup.customFuels)
+                    PowderRecipeRegistry.replaceAllCustomRecipes(app, backup.customPowders)
+                    backup.blockConfigJson?.let { BlockConfigRegistry.restoreFromJsonObject(app, it) }
+                    val restoredDrafts = backup.labDraftsJson
+                        ?.let { MixerDraftsStore.restoreAllFromJsonObject(app, it) }
+                        ?: MixerDraftsStore.loadAll(app)
+                    app.getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("default_blank_page_v1", backup.defaultBlankPageSeeded)
+                        .apply()
+
+                    val restoredPages = withContext(Dispatchers.IO) {
+                        if (backup.pages.isNotEmpty()) {
+                            repository.replaceAllPages(backup.pages)
+                        }
+                        repository.getAllPagesSnapshot()
+                    }
+                    val targetActivePage = restoredPages.firstOrNull {
+                        backup.activePageName != null && it.name.equals(backup.activePageName, ignoreCase = true)
+                    } ?: restoredPages.firstOrNull()
+                    if (targetActivePage != null) {
+                        loadPageIntoEngine(targetActivePage)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            showHomeSettingsDialog = false,
+                            customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
+                            powderRecipes = PowderRecipeRegistry.allRecipes(),
+                            autoPourDraft = restoredDrafts.autoPourDraft,
+                            customFuelDraft = restoredDrafts.customFuelDraft,
+                            powderMixDraft = restoredDrafts.powderMixDraft,
+                            scriptDraftText = restoredDrafts.scriptDraftText,
+                            savedScripts = restoredDrafts.savedScripts,
+                            customFuelsVersion = it.customFuelsVersion + 1,
+                            blockConfigsVersion = it.blockConfigsVersion + 1,
+                            statusBanner = "Restored backup: ${restoredPages.size} projects, ${backup.customFuels.count { f -> f.isCustomized }} fluids, ${backup.customPowders.size} mixes"
+                        )
+                    }
+                    scheduleLiveSessionSave()
+                }
+            }
+        }
+    }
+
     fun exportProjectFluds(page: SimulationPageEntity, uri: Uri, contentResolver: ContentResolver) {
         viewModelScope.launch {
             val exportTarget = if (!_uiState.value.showHomeMenu && page.id == _uiState.value.activePage?.id) {
@@ -1687,44 +1893,7 @@ class FluidesViewModel(
     }
 
     fun importProjectFluds(uri: Uri, contentResolver: ContentResolver, openImmediately: Boolean = true) {
-        viewModelScope.launch {
-            val app = getApplication<Application>()
-            val importedEntity = withContext(Dispatchers.IO) {
-                try {
-                    val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                        ?: return@withContext null
-                    GridCodec.importFluds(text, app)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            if (importedEntity == null) {
-                _uiState.update { it.copy(statusBanner = "Invalid or corrupted .fluds project file") }
-                return@launch
-            }
-            val newId = withContext(Dispatchers.IO) { repository.importPage(importedEntity) }
-            val savedPage = withContext(Dispatchers.IO) { repository.getPage(newId) }
-            if (savedPage != null && openImmediately) {
-                loadPageIntoEngine(savedPage)
-                _uiState.update {
-                    it.copy(
-                        customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
-                        customFuelsVersion = it.customFuelsVersion + 1,
-                        showHomeMenu = false,
-                        statusBanner = "Imported \"${savedPage.name}\""
-                    )
-                }
-                scheduleLiveSessionSave()
-            } else {
-                _uiState.update {
-                    it.copy(
-                        customFuelSpecs = CustomFuelRegistry.getAllSpecs(),
-                        customFuelsVersion = it.customFuelsVersion + 1,
-                        statusBanner = "Imported \"${importedEntity.name}\""
-                    )
-                }
-            }
-        }
+        importBackupOrItem(uri, contentResolver, openProjectIfSingle = openImmediately)
     }
 
     fun saveCustomFuel(spec: CustomFuelSpec, saveAsNew: Boolean = false) {

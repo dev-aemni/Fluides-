@@ -2183,4 +2183,216 @@ class FluidEngineTest {
         hclEngine.renderPixels()
         assertTrue(hclEngine.pixelBuffer.size == hclEngine.renderWidth * hclEngine.renderHeight)
     }
+
+    @Test
+    fun oilDropletsAndPowderGrainsBurnOutCleanlyInRealisticTime() {
+        // A single droplet of Kerosene burns out cleanly in seconds rather than burning forever
+        val dropEngine = FluidEngine(width = 16, height = 16)
+        for (x in 7..9) dropEngine.types[9 * 16 + x] = MaterialType.BASALT.id
+        dropEngine.types[8 * 16 + 7] = MaterialType.BASALT.id
+        dropEngine.types[8 * 16 + 9] = MaterialType.BASALT.id
+        dropEngine.types[8 * 16 + 8] = MaterialType.KEROSENE.id
+        dropEngine.temps[8 * 16 + 8] = 22f
+        dropEngine.life[8 * 16 + 8] = 100
+        dropEngine.types[7 * 16 + 8] = MaterialType.FIRE.id
+        dropEngine.temps[7 * 16 + 8] = 900f
+        dropEngine.life[7 * 16 + 8] = 30
+
+        repeat(95) { dropEngine.step() }
+        assertTrue(
+            "Single droplet of Kerosene must burn out cleanly within 95 ticks (< 2.5s)",
+            countMaterial(dropEngine, MaterialType.KEROSENE) == 0
+        )
+
+        // A single grain of charcoal powder also burns out cleanly
+        val powderEngine = FluidEngine(width = 16, height = 16)
+        for (x in 7..9) powderEngine.types[9 * 16 + x] = MaterialType.BASALT.id
+        powderEngine.types[8 * 16 + 7] = MaterialType.BASALT.id
+        powderEngine.types[8 * 16 + 9] = MaterialType.BASALT.id
+        powderEngine.types[8 * 16 + 8] = MaterialType.CHARCOAL_DUST.id
+        powderEngine.temps[8 * 16 + 8] = 22f
+        powderEngine.life[8 * 16 + 8] = 100
+        powderEngine.paintDisc(8, 7, radiusCells = 1f, material = MaterialType.FIRE)
+
+        repeat(120) { powderEngine.step() }
+        assertTrue(
+            "Charcoal dust grain must burn out cleanly within 120 ticks (< 3s)",
+            countMaterial(powderEngine, MaterialType.CHARCOAL_DUST) == 0
+        )
+    }
+
+    @Test
+    fun highVolumeFluidAndPowderSimulationPerformsSmoothlyWithoutLag() {
+        // Benchmark physics stepping with large volume of liquids and powders
+        val benchEngine = FluidEngine(width = 48, height = 48)
+        // Draw container boundary
+        for (y in 0 until 48) {
+            benchEngine.types[y * 48] = MaterialType.INDESTRUCTIBLE.id
+            benchEngine.types[y * 48 + 47] = MaterialType.INDESTRUCTIBLE.id
+        }
+        for (x in 0 until 48) {
+            benchEngine.types[47 * 48 + x] = MaterialType.INDESTRUCTIBLE.id
+        }
+
+        // Fill lower half with water, kerosene, sand, and sawdust (> 1,200 active particles)
+        for (y in 20..46) {
+            for (x in 1..46) {
+                val idx = y * 48 + x
+                benchEngine.types[idx] = when ((x + y) % 4) {
+                    0 -> MaterialType.WATER.id
+                    1 -> MaterialType.KEROSENE.id
+                    2 -> MaterialType.SAND.id
+                    else -> MaterialType.WOOD_DUST.id
+                }
+                benchEngine.temps[idx] = 22f
+                benchEngine.life[idx] = 100
+            }
+        }
+
+        val t0 = System.currentTimeMillis()
+        repeat(50) { benchEngine.step() }
+        val elapsed = System.currentTimeMillis() - t0
+
+        assertTrue("50 physics steps with 1,200+ mixed particles took ${elapsed}ms (must be < 2500ms)", elapsed < 2500L)
+    }
+
+    @Test
+    fun newCommonNaturalItemsBehavePhysically() {
+        // 1. Soil absorbs adjacent Water to form cohesive Mud
+        val soilEngine = FluidEngine(width = 12, height = 12)
+        soilEngine.types[6 * 12 + 6] = MaterialType.SOIL.id
+        soilEngine.types[6 * 12 + 7] = MaterialType.WATER.id
+        soilEngine.temps[6 * 12 + 6] = 22f
+        soilEngine.temps[6 * 12 + 7] = 22f
+
+        repeat(20) { soilEngine.step() }
+        assertTrue("Soil touching Water must absorb it into Mud", countMaterial(soilEngine, MaterialType.MUD) >= 1)
+
+        // 2. Mud bakes into Brick Wall above 950C
+        val bakeEngine = FluidEngine(width = 12, height = 12)
+        bakeEngine.types[6 * 12 + 6] = MaterialType.MUD.id
+        bakeEngine.temps[6 * 12 + 6] = 1050f
+        repeat(3) { bakeEngine.step() }
+        assertTrue("Mud above 950C must kiln-bake into Brick Wall", countMaterial(bakeEngine, MaterialType.BRICK) == 1)
+
+        // 3. Snow melts into Water above 2C
+        val snowEngine = FluidEngine(width = 12, height = 12)
+        snowEngine.types[6 * 12 + 6] = MaterialType.SNOW.id
+        snowEngine.temps[6 * 12 + 6] = 15f
+        repeat(20) { snowEngine.step() }
+        assertTrue("Snow at 15C must melt into Water", countMaterial(snowEngine, MaterialType.WATER) >= 1)
+
+        // 4. Honey reacts with Sulfuric Acid into char/smoke
+        val honeyEngine = FluidEngine(width = 12, height = 12)
+        honeyEngine.types[6 * 12 + 6] = MaterialType.HONEY.id
+        honeyEngine.types[6 * 12 + 7] = MaterialType.SULFURIC_ACID.id
+        honeyEngine.temps[6 * 12 + 6] = 22f
+        honeyEngine.temps[6 * 12 + 7] = 22f
+
+        var reactionSeen = false
+        repeat(15) {
+            honeyEngine.step()
+            if (countMaterial(honeyEngine, MaterialType.CHARCOAL_DUST) > 0 ||
+                countMaterial(honeyEngine, MaterialType.SMOKE) > 0 ||
+                countMaterial(honeyEngine, MaterialType.FIRE) > 0 ||
+                honeyEngine.temps[6 * 12 + 6] > 35f
+            ) {
+                reactionSeen = true
+            }
+        }
+        assertTrue("Honey touching Sulfuric Acid must react with exothermic charring", reactionSeen)
+
+        // 5. Script aliases resolve Soil, Mud, Snow, and Honey
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("soil") == MaterialType.SOIL.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("mud") == MaterialType.MUD.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("snow") == MaterialType.SNOW.id)
+        assertTrue(com.example.simulation.FluidesScriptParser.resolveMaterialId("honey") == MaterialType.HONEY.id)
+    }
+
+    @Test
+    fun fluidesScriptSyntaxHighlighterAppliesRichStyling() {
+        val script = """
+            @typ.Powder.
+            @name:(Ruby Strobe)
+            @maker{65% blast + 25% strontium_salt + 10% titanium}
+            @color:#EF4444
+            # Pyrotechnic strobe mix
+            @.fluides
+        """.trimIndent()
+
+        val highlighted = com.example.ui.components.FluidesScriptSyntaxHighlighter.highlight(script)
+        assertTrue("Highlighted script must have span styles", highlighted.spanStyles.isNotEmpty())
+        assertTrue("Highlighted text must preserve original string", highlighted.text == script)
+    }
+
+    @Test
+    fun helpContextIncludesDynamicBuildConfigVersionAndReleaseTitle() {
+        val help = com.example.simulation.HelpContextProvider.FULL_HELP_CONTEXT
+        val expectedVersionLine = "App version ${BuildConfig.VERSION_NAME}"
+        assertTrue(
+            "Help context must contain '$expectedVersionLine' from BuildConfig",
+            help.contains(expectedVersionLine)
+        )
+        assertTrue(
+            "Help context must contain current release title '${com.example.simulation.AppReleaseInfo.CURRENT_RELEASE_TITLE}'",
+            help.contains(com.example.simulation.AppReleaseInfo.CURRENT_RELEASE_TITLE)
+        )
+        assertTrue(
+            "Current release title must be Acids Worksave",
+            com.example.simulation.AppReleaseInfo.CURRENT_RELEASE_TITLE == "Acids Worksave"
+        )
+        assertTrue(
+            "AppReleaseInfo.appVersionName must match BuildConfig.VERSION_NAME",
+            com.example.simulation.AppReleaseInfo.appVersionName == BuildConfig.VERSION_NAME
+        )
+    }
+
+    @Test
+    fun singleCustomFluidAndPowderRegistryImportPreservesExistingItems() {
+        val originalFuels = CustomFuelRegistry.getAllSpecs()
+        val originalPowders = com.example.simulation.PowderRecipeRegistry.customRecipes()
+        try {
+            val firstImported = CustomFuelRegistry.importSingleSpec(
+                null,
+                CustomFuelRegistry.specFromBaseMaterial(MaterialType.KEROSENE.id, 43, "First Blend")
+            )
+            val secondImported = CustomFuelRegistry.importSingleSpec(
+                null,
+                CustomFuelRegistry.specFromBaseMaterial(MaterialType.DIESEL.id, 43, "Second Blend")
+            )
+            assertTrue(
+                "Importing a second distinct custom fluid on an occupied slot must allocate a separate dynamic slot",
+                firstImported.slotId != secondImported.slotId &&
+                    CustomFuelRegistry.getSpec(firstImported.slotId)?.name == "First Blend" &&
+                    CustomFuelRegistry.getSpec(secondImported.slotId)?.name == "Second Blend"
+            )
+
+            val recipeA = com.example.simulation.PowderRecipeRegistry.buildCustomRecipe(
+                id = "mix_1",
+                name = "Solar Gold",
+                entries = listOf(MaterialType.IRON_FILINGS to 60, MaterialType.CHARCOAL_DUST to 40)
+            )
+            val recipeB = com.example.simulation.PowderRecipeRegistry.buildCustomRecipe(
+                id = "mix_1",
+                name = "Ruby Spark",
+                entries = listOf(MaterialType.STRONTIUM_SALT to 70, MaterialType.MAGNESIUM_GRAIN to 30)
+            )
+            val savedA = com.example.simulation.PowderRecipeRegistry.importCustomRecipe(null, recipeA)
+            val savedB = com.example.simulation.PowderRecipeRegistry.importCustomRecipe(null, recipeB)
+            assertTrue(
+                "Importing a differently named custom powder mix must preserve both recipes",
+                savedA.id != savedB.id &&
+                    com.example.simulation.PowderRecipeRegistry.customRecipes().any { it.name == "Solar Gold" } &&
+                    com.example.simulation.PowderRecipeRegistry.customRecipes().any { it.name == "Ruby Spark" }
+            )
+
+            assertTrue(
+                "Backup filename sanitization must produce clean safe names",
+                com.example.data.BackupCodec.safeFilenamePart("Acid / Test #1!", "fallback") == "Acid_Test_1"
+            )
+        } finally {
+            CustomFuelRegistry.replaceAllSpecs(null, originalFuels)
+            com.example.simulation.PowderRecipeRegistry.replaceAllCustomRecipes(null, originalPowders)
+        }
+    }
 }

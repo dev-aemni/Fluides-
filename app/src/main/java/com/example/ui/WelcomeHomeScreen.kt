@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.GridCodec
 import com.example.data.SimulationPageEntity
+import com.example.simulation.AppReleaseInfo
 import com.example.ui.components.gravityLabel
 import com.example.ui.theme.NeumorphDarkRim
 import com.example.ui.theme.NeumorphLightRim
@@ -129,7 +131,8 @@ fun WelcomeHomeScreen(
     onEditProjectClick: (SimulationPageEntity) -> Unit,
     onDeleteProjectClick: (SimulationPageEntity) -> Unit,
     onHelpClick: () -> Unit,
-    onCopyHelpContextClick: () -> Unit
+    onCopyHelpContextClick: () -> Unit,
+    onSettingsClick: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val dateFormat = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
@@ -228,14 +231,62 @@ fun WelcomeHomeScreen(
                                     )
                                 }
 
-                                Text(
-                                    text = "Fluides",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                     modifier = Modifier.weight(1f)
-                                )
+                                ) {
+                                    Text(
+                                        text = "Fluides",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            color = WelcomeAmberFill,
+                                            shape = RoundedCornerShape(6.dp),
+                                            border = BorderStroke(1.dp, WelcomeAmberAccent.copy(alpha = 0.45f))
+                                        ) {
+                                            Text(
+                                                text = AppReleaseInfo.CURRENT_RELEASE_TITLE,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = WelcomeAmberText,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    .testTag("home_release_title")
+                                            )
+                                        }
+                                        Text(
+                                            text = "v${AppReleaseInfo.appVersionName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("home_app_version")
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = ObsidianSurfaceHighest,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, ObsidianBorder)
+                                ) {
+                                    IconButton(
+                                        onClick = onSettingsClick,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("home_settings_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "Settings and App Metadata Backup",
+                                            tint = WelcomeOrangeLight
+                                        )
+                                    }
+                                }
                             }
 
                             // Primary Start CTA

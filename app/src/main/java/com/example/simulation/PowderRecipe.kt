@@ -261,6 +261,76 @@ object PowderRecipeRegistry {
         return true
     }
 
+    fun recipeToJsonObject(recipe: PowderRecipe): JSONObject {
+        val obj = JSONObject()
+        obj.put("id", recipe.id)
+        obj.put("name", recipe.name)
+        if (recipe.customColorArgb != null) obj.put("customColorArgb", recipe.customColorArgb)
+        if (recipe.flameabilityHint != null) obj.put("flameabilityHint", recipe.flameabilityHint)
+        val ingArr = JSONArray()
+        val grainsList = recipe.customIngredientGrains
+        recipe.ingredients.forEachIndexed { idx, ing ->
+            val ingObj = JSONObject()
+            ingObj.put("materialId", ing.material.id.toInt())
+            ingObj.put(
+                "grains",
+                grainsList?.getOrNull(idx)
+                    ?: ((recipe.defaultGrains * ing.ratioPercent) / 100f).roundToInt().coerceAtLeast(1)
+            )
+            ingArr.put(ingObj)
+        }
+        obj.put("ingredients", ingArr)
+        return obj
+    }
+
+    fun recipeFromJsonObject(obj: JSONObject): PowderRecipe? {
+        val id = obj.optString("id", "").ifBlank { "custom_${System.currentTimeMillis()}" }
+        val name = obj.optString("name", "Custom Mix").trim().ifBlank { "Custom Mix" }
+        val customColor = if (obj.has("customColorArgb") && !obj.isNull("customColorArgb")) {
+            obj.optInt("customColorArgb")
+        } else null
+        val flameHint = if (obj.has("flameabilityHint") && !obj.isNull("flameabilityHint")) {
+            obj.optString("flameabilityHint", "").ifBlank { null }
+        } else null
+        val ingArr = obj.optJSONArray("ingredients") ?: return null
+        val pairs = mutableListOf<Pair<MaterialType, Int>>()
+        for (j in 0 until ingArr.length()) {
+            val ingObj = ingArr.optJSONObject(j) ?: continue
+            val matId = ingObj.optInt("materialId", 0).toByte()
+            val mat = MaterialType.fromId(matId)
+            val grains = ingObj.optInt("grains", 20).coerceIn(1, 2000)
+            if (mat.phase == PhaseState.POWDER) {
+                pairs += mat to grains
+            }
+        }
+        if (pairs.isEmpty()) return null
+        return buildCustomRecipe(id, name, pairs, customColor, flameHint)
+    }
+
+    fun serializeCustomRecipesToJsonArray(list: List<PowderRecipe> = customRecipesList): JSONArray {
+        val arr = JSONArray()
+        list.forEach { recipe ->
+            arr.put(recipeToJsonObject(recipe))
+        }
+        return arr
+    }
+
+    fun importCustomRecipe(context: Context?, recipe: PowderRecipe): PowderRecipe {
+        val existingById = customRecipesList.firstOrNull { it.id == recipe.id }
+        val targetId = if (existingById == null || existingById.name.equals(recipe.name, ignoreCase = true)) {
+            recipe.id
+        } else {
+            "custom_${System.currentTimeMillis()}"
+        }
+        return saveCustomRecipe(context, recipe.copy(id = targetId, isCustom = true))
+    }
+
+    fun replaceAllCustomRecipes(context: Context?, recipesListInput: List<PowderRecipe>) {
+        val normalized = recipesListInput.map { it.copy(isCustom = true) }.distinctBy { it.id }
+        customRecipesList = normalized
+        context?.let { saveToPrefs(it, normalized) }
+    }
+
     fun loadFromPrefs(context: Context) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -269,27 +339,9 @@ object PowderRecipeRegistry {
             val loaded = mutableListOf<PowderRecipe>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
-                val id = obj.optString("id", "").ifBlank { continue }
-                val name = obj.optString("name", "Custom Mix")
-                val customColor = if (obj.has("customColorArgb") && !obj.isNull("customColorArgb")) {
-                    obj.optInt("customColorArgb")
-                } else null
-                val flameHint = if (obj.has("flameabilityHint") && !obj.isNull("flameabilityHint")) {
-                    obj.optString("flameabilityHint", "").ifBlank { null }
-                } else null
-                val ingArr = obj.optJSONArray("ingredients") ?: continue
-                val pairs = mutableListOf<Pair<MaterialType, Int>>()
-                for (j in 0 until ingArr.length()) {
-                    val ingObj = ingArr.getJSONObject(j)
-                    val matId = ingObj.optInt("materialId", 0).toByte()
-                    val mat = MaterialType.fromId(matId)
-                    val grains = ingObj.optInt("grains", 20).coerceIn(1, 2000)
-                    if (mat.phase == PhaseState.POWDER) {
-                        pairs += mat to grains
-                    }
-                }
-                if (pairs.isNotEmpty()) {
-                    loaded += buildCustomRecipe(id, name, pairs, customColor, flameHint)
+                val recipe = recipeFromJsonObject(obj)
+                if (recipe != null) {
+                    loaded += recipe
                 }
             }
             customRecipesList = loaded
@@ -299,27 +351,9 @@ object PowderRecipeRegistry {
 
     private fun saveToPrefs(context: Context, list: List<PowderRecipe>) {
         try {
-            val arr = JSONArray()
-            list.forEach { recipe ->
-                val obj = JSONObject()
-                obj.put("id", recipe.id)
-                obj.put("name", recipe.name)
-                if (recipe.customColorArgb != null) obj.put("customColorArgb", recipe.customColorArgb)
-                if (recipe.flameabilityHint != null) obj.put("flameabilityHint", recipe.flameabilityHint)
-                val ingArr = JSONArray()
-                val grainsList = recipe.customIngredientGrains
-                recipe.ingredients.forEachIndexed { idx, ing ->
-                    val ingObj = JSONObject()
-                    ingObj.put("materialId", ing.material.id.toInt())
-                    ingObj.put("grains", grainsList?.getOrNull(idx) ?: ((recipe.defaultGrains * ing.ratioPercent) / 100f).roundToInt().coerceAtLeast(1))
-                    ingArr.put(ingObj)
-                }
-                obj.put("ingredients", ingArr)
-                arr.put(obj)
-            }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_RECIPES, arr.toString())
+                .putString(KEY_RECIPES, serializeCustomRecipesToJsonArray(list).toString())
                 .apply()
         } catch (_: Exception) {
         }

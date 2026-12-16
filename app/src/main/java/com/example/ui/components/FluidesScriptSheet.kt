@@ -62,7 +62,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.simulation.ColorPaletteHelper
 import com.example.simulation.FluidesScriptParser
 import com.example.simulation.FluidesScriptSamples
 import com.example.simulation.MaterialCatalog
@@ -547,7 +546,7 @@ object FluidesScriptSyntaxHighlighter {
             // 5. Hex color literals (#RRGGBB / #AARRGGBB) shown in their actual tinted pill
             for (m in HEX_COLOR_REGEX.findAll(code)) {
                 val parsed = FluidesScriptParser.parseHexColor(m.value)
-                val fg = if (parsed != null) Color(ColorPaletteHelper.ensureReadableOnDark(parsed)) else COLOR_KEYWORD
+                val fg = if (parsed != null) ensureReadableOnDark(parsed) else COLOR_KEYWORD
                 val bg = if (parsed != null) Color(parsed).copy(alpha = 0.22f) else Color.Transparent
                 builder.addStyle(
                     SpanStyle(
@@ -588,6 +587,19 @@ object FluidesScriptSyntaxHighlighter {
             lineStart += line.length + 1
         }
         return builder.toAnnotatedString()
+    }
+
+    private fun ensureReadableOnDark(argb: Int): Color {
+        val r = ((argb shr 16) and 0xFF) / 255f
+        val g = ((argb shr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val base = Color(argb)
+        return when {
+            lum < 0.02f -> Color(0xFFCBD5E1)
+            lum < 0.35f -> androidx.compose.ui.graphics.lerp(base, Color.White, ((0.35f - lum) / (1f - lum)).coerceIn(0f, 0.75f))
+            else -> base
+        }
     }
 }
 

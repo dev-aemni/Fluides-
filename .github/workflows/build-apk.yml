@@ -8,11 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Version Name (e.g. 1.0.1 - leave blank to auto-generate from build number)'
+        description: 'Version Name (e.g. 2.0.0 or 1.1.2 - leave blank to auto-generate semantic X.Y.Z)'
         required: false
         default: ''
       release_title:
-        description: 'Release Title (e.g. Fluides v1.0.1 Update - optional)'
+        description: 'Release Title (e.g. Acids Worksave - optional)'
         required: false
         default: ''
       custom_notes:
@@ -39,28 +39,45 @@ jobs:
         run: |
           RUN_NUM="${{ github.run_number }}"
           INPUT_VER="${{ github.event.inputs.version_name }}"
+          DEFAULT_RELEASE_NAME="Acids Worksave"
 
           if [ -n "$INPUT_VER" ]; then
             CLEAN_VER="${INPUT_VER#v}"
             TAG="v${CLEAN_VER}"
             VER_NAME="${CLEAN_VER}"
           else
-            VER_NAME="1.0.${RUN_NUM}"
-            TAG="v1.0.${RUN_NUM}"
+            LATEST_VER=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | awk -F'[v.]' '$2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $2 >= 2 { print $2"."$3"."$4; exit }')
+            if [ -z "$LATEST_VER" ]; then
+              VER_NAME="2.0.0"
+            else
+              IFS='.' read -r MAJ MIN PAT <<< "$LATEST_VER"
+              PAT=$((PAT + 1))
+              if [ "$PAT" -ge 10 ]; then
+                PAT=0
+                MIN=$((MIN + 1))
+                if [ "$MIN" -ge 10 ]; then
+                  MIN=0
+                  MAJ=$((MAJ + 1))
+                fi
+              fi
+              VER_NAME="${MAJ}.${MIN}.${PAT}"
+            fi
+            TAG="v${VER_NAME}"
           fi
 
           INPUT_TITLE="${{ github.event.inputs.release_title }}"
           if [ -n "$INPUT_TITLE" ]; then
             TITLE="$INPUT_TITLE"
           else
-            TITLE="Fluides $TAG"
+            TITLE="Fluides $TAG — $DEFAULT_RELEASE_NAME"
           fi
 
+          VER_CODE=$((200 + RUN_NUM))
           echo "ver_name=$VER_NAME" >> $GITHUB_OUTPUT
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "title=$TITLE" >> $GITHUB_OUTPUT
-          echo "ver_code=$RUN_NUM" >> $GITHUB_OUTPUT
-          echo "Computed Version: $VER_NAME (Tag: $TAG, Code: $RUN_NUM)"
+          echo "ver_code=$VER_CODE" >> $GITHUB_OUTPUT
+          echo "Computed Version: $VER_NAME (Tag: $TAG, Title: $TITLE, Code: $VER_CODE)"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5

@@ -152,8 +152,14 @@ class SimulationRepository(private val dao: SimulationPageDao) {
         )
     }
 
+    suspend fun getAllPagesSnapshot(): List<SimulationPageEntity> = dao.getAllPagesSnapshot()
+
     suspend fun importPage(page: SimulationPageEntity): Long {
         return dao.insertPage(page.copy(id = 0))
+    }
+
+    suspend fun replaceAllPages(pages: List<SimulationPageEntity>): List<Long> {
+        return dao.replaceAllPages(pages)
     }
 
     suspend fun deletePage(id: Long) {

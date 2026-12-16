@@ -120,13 +120,18 @@ import com.example.ui.components.TapFaucetIcon
 import com.example.ui.components.formatFluidVolume
 import kotlin.math.roundToInt
 
+import com.example.simulation.PowderRecipe
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun FluidesScreen(
     viewModel: FluidesViewModel,
     onOpenHelp: () -> Unit = {},
     onCopyHelpContext: () -> Unit = {},
-    onExportActiveFluds: () -> Unit = {}
+    onExportActiveFluds: () -> Unit = {},
+    onExportCustomFluid: (CustomFuelSpec) -> Unit = {},
+    onExportCustomPowder: (PowderRecipe) -> Unit = {},
+    onImportCustomItem: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
@@ -757,6 +762,9 @@ fun FluidesScreen(
                     viewModel.setCustomFuelSheetVisible(true, matId)
                 }
             } else null,
+            onExportCustomFluid = CustomFuelRegistry.getSpec(matId)?.let { spec ->
+                { onExportCustomFluid(spec) }
+            },
             onDismiss = { viewModel.inspectMaterialId(null) }
         )
     }
@@ -780,6 +788,8 @@ fun FluidesScreen(
             onStartAutoPowderMix = { name, entries, craft -> viewModel.startAutoPowderMix(name, entries, craft) },
             onSaveCustomPowderRecipe = viewModel::saveCustomPowderRecipe,
             onDeleteCustomPowderRecipe = viewModel::deleteCustomPowderRecipe,
+            onExportCustomPowder = onExportCustomPowder,
+            onImportCustomItem = onImportCustomItem,
             onDismiss = { viewModel.setAutoPowderMixSheetVisible(false) }
         )
     }
@@ -793,6 +803,8 @@ fun FluidesScreen(
             onSaveCustomFuel = viewModel::saveCustomFuel,
             onDeleteCustomFuel = viewModel::deleteCustomFuel,
             onResetLegacySlots = viewModel::resetLegacyCustomFuels,
+            onExportCustomFuel = onExportCustomFluid,
+            onImportCustomItem = onImportCustomItem,
             onDismiss = { viewModel.setCustomFuelSheetVisible(false) }
         )
     }

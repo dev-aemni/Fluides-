@@ -150,6 +150,54 @@ object MixerDraftsStore {
             .apply()
     }
 
+    fun exportAllToJsonObject(context: Context): JSONObject {
+        val all = loadAll(context)
+        return JSONObject().apply {
+            put("autoPourDraft", JSONObject(encodeAutoPourDraft(all.autoPourDraft)))
+            put("customFuelDraft", JSONObject(encodeCustomFuelDraft(all.customFuelDraft)))
+            put("powderMixDraft", JSONObject(encodePowderMixDraft(all.powderMixDraft)))
+            put("scriptDraftText", all.scriptDraftText)
+            put("savedScripts", JSONArray(encodeSavedScripts(all.savedScripts)))
+        }
+    }
+
+    fun restoreAllFromJsonObject(context: Context, obj: JSONObject): PersistedLabDrafts {
+        val autoPour = obj.optJSONObject("autoPourDraft")
+            ?.toString()
+            ?.let(::decodeAutoPourDraft)
+            ?: AutoPourDraft()
+        val customFuel = obj.optJSONObject("customFuelDraft")
+            ?.toString()
+            ?.let(::decodeCustomFuelDraft)
+            ?: CustomFuelDraft(
+                activeSlotId = CustomFuelRegistry.getAllSpecs().first().slotId,
+                creatingNew = false,
+                spec = CustomFuelRegistry.getAllSpecs().first()
+            )
+        val powderMix = obj.optJSONObject("powderMixDraft")
+            ?.toString()
+            ?.let(::decodePowderMixDraft)
+            ?: PowderMixDraft()
+        val scriptText = obj.optString("scriptDraftText", FluidesScriptSamples.DEFAULT_SCRIPT)
+            .ifBlank { FluidesScriptSamples.DEFAULT_SCRIPT }
+        val savedScripts = obj.optJSONArray("savedScripts")
+            ?.toString()
+            ?.let(::decodeSavedScripts)
+            ?: emptyList()
+        saveAutoPourDraft(context, autoPour)
+        saveCustomFuelDraft(context, customFuel)
+        savePowderMixDraft(context, powderMix)
+        saveScriptDraftText(context, scriptText)
+        saveScriptsList(context, savedScripts)
+        return PersistedLabDrafts(
+            autoPourDraft = autoPour,
+            customFuelDraft = customFuel,
+            powderMixDraft = powderMix,
+            scriptDraftText = scriptText,
+            savedScripts = savedScripts
+        )
+    }
+
     fun encodeAutoPourDraft(draft: AutoPourDraft): String {
         val obj = JSONObject()
         obj.put("preBlended", draft.preBlended)
