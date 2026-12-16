@@ -101,6 +101,7 @@ import com.example.simulation.CustomFuelSpec
 import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialCategory
 import com.example.simulation.MaterialType
+import com.example.simulation.PowderDispenseMode
 import com.example.ui.components.AutoPourMixSheet
 import com.example.ui.components.AutoPowderMixSheet
 import com.example.ui.components.ClearPageWarningDialog
@@ -223,6 +224,33 @@ fun FluidesScreen(
                     }
                 },
                 actions = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .padding(end = 4.dp)
+                            .testTag("live_fps_counter")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            val fpsColor = when {
+                                !state.isRunning || state.liveFps <= 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+                                state.liveFps >= 90 -> Color(0xFF34D399)
+                                state.liveFps >= 45 -> Color(0xFF38BDF8)
+                                else -> Color(0xFFFBBF24)
+                            }
+                            Text(
+                                text = "${if (state.isRunning) state.liveFps else 0} FPS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = fpsColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
                     // Single compact Speed button: tap toggles 1x/2x, long-press opens 0.5x..4x menu!
                     Box {
                         val speedLabel = if (state.speedMultiplier == 0.5f) {
@@ -437,6 +465,23 @@ fun FluidesScreen(
                                     viewModel.toggleTiltGravity()
                                     showOverflowMenu = false
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (state.alkaliVaporSensitivityEnabled) {
+                                            "Alkali Vapor Trigger: ON"
+                                        } else {
+                                            "Alkali Vapor Trigger: OFF"
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.WaterDrop, contentDescription = null) },
+                                onClick = {
+                                    viewModel.toggleAlkaliVaporSensitivity()
+                                    showOverflowMenu = false
+                                },
+                                modifier = Modifier.testTag("menu_alkali_vapor_toggle")
                             )
                             DropdownMenuItem(
                                 text = { Text("Save (Overwrite)") },
@@ -785,7 +830,14 @@ fun FluidesScreen(
             recipes = state.powderRecipes,
             onDraftChange = viewModel::updatePowderMixDraft,
             onResetDraft = viewModel::resetPowderMixDraft,
-            onStartAutoPowderMix = { name, entries, craft -> viewModel.startAutoPowderMix(name, entries, craft) },
+            onStartAutoPowderMix = { name, entries, mode ->
+                viewModel.startAutoPowderMix(
+                    mixName = name,
+                    entries = entries,
+                    autoCraftOnMix = mode == PowderDispenseMode.CRAFT,
+                    dispenseMode = mode
+                )
+            },
             onSaveCustomPowderRecipe = viewModel::saveCustomPowderRecipe,
             onDeleteCustomPowderRecipe = viewModel::deleteCustomPowderRecipe,
             onExportCustomPowder = onExportCustomPowder,
@@ -904,12 +956,13 @@ private fun QuickMaterialStrip(
             MaterialType.IRON_OXIDE,
             MaterialType.LOX,
             MaterialType.HYDROX,
-            MaterialType.PEROXIDE,
             MaterialType.NITROMETHANE,
+            // Corrosive Liquids
             MaterialType.NITRIC_ACID,
             MaterialType.SULFURIC_ACID,
             MaterialType.HYDROCHLORIC_ACID,
             MaterialType.CITRIC_ACID,
+            MaterialType.PEROXIDE,
             // Fuels & Oils
             MaterialType.KEROSENE,
             MaterialType.METHANOL,

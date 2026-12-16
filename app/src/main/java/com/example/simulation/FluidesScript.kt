@@ -15,8 +15,16 @@ enum class ScriptBlockKind(val label: String) {
 enum class ScriptAmountUnit(val suffix: String) {
     PERCENT("%"),
     GRAMS("g"),
-    MILLILITERS("ml")
+    MILLILITERS("ml"),
+    LITERS("l")
 }
+
+data class ScriptMaterialHint(
+    val key: String,
+    val materialId: Byte,
+    val displayName: String,
+    val phase: PhaseState
+)
 
 enum class ScriptDiagnosticSeverity {
     ERROR,
@@ -88,7 +96,7 @@ object FluidesScriptSamples {
         @typ.Powder. // Can be Powder, FluidMix, Fluid, Tap, or Solid
         @name:(Test Pwdr)
         @color:#EAB308
-        @maker{aluminium_dust(45), magnesium_grain(5), sand(50)}% // % or g for percentage and grams unit
+        @maker{aluminium_dust(45), magnesium_grain(5), sand(50)}% // % default (or omit unit); also g, l, ml
         @.fluides
     """.trimIndent()
 
@@ -100,6 +108,14 @@ object FluidesScriptSamples {
             @color:#38BDF8
             @mode:craft
             @maker{oxidiser_salt(140), titanium_powder(80), copper_salt(40)}g // Exact grams = grains
+            @.fluides
+        """.trimIndent(),
+        "Pocketed Flare" to """
+            @typ.Powder.
+            @name:(Pocketed Smoke)
+            @mode:pocketed // Scattered small pockets inside slow carrier
+            @amount:320g
+            @maker{charcoal_dust(72), smoke_flare(18), flash_powder(10)}%
             @.fluides
         """.trimIndent(),
         "Custom Fluid" to """
@@ -114,15 +130,22 @@ object FluidesScriptSamples {
             @flame_color:cyan
             @smoke:false
             @spawn:true
-            @amount:6000
+            @amount:6L
             @.fluides
         """.trimIndent(),
         "Fluid Mixing" to """
             @typ.FluidMix.
             @name:(Rocket Biprop)
             @mode:blended // blended or sequential
-            @amount:24000
+            @amount:45L
             @maker{kerosene(40), petrol(35), methanol(25)}%
+            @.fluides
+        """.trimIndent(),
+        "Acid Bath (L)" to """
+            @typ.FluidMix.
+            @name:(Reactive Acid Bath)
+            @mode:blended
+            @maker{sulfuric_acid(20), h2o2(25)}l // Explicit L = 1,000 mL per liter
             @.fluides
         """.trimIndent(),
         "Yellow Tap" to """
@@ -234,7 +257,7 @@ object FluidesScriptParser {
         reg(MaterialType.LIQUID_PROPANE.id, "liquid_propane", "propane")
         reg(MaterialType.HYDROX.id, "hydrox", "lh2_lox")
         reg(MaterialType.LOX.id, "lox", "liquid_oxygen", "o2")
-        reg(MaterialType.PEROXIDE.id, "peroxide", "h2o2", "h2o2_propellant")
+        reg(MaterialType.PEROXIDE.id, "peroxide", "h2o2", "h2o2_propellant", "hydrogen_peroxide")
         reg(MaterialType.NITRIC_ACID.id, "nitric_acid", "hno3")
         reg(MaterialType.SULFURIC_ACID.id, "sulfuric_acid", "sulphuric_acid", "h2so4")
         reg(MaterialType.HYDROCHLORIC_ACID.id, "hydrochloric_acid", "hcl", "muriatic_acid")
@@ -279,6 +302,113 @@ object FluidesScriptParser {
         reg(MaterialType.PARAFFIN_WAX.id, "paraffin_wax", "wax", "paraffin")
         reg(MaterialType.VULCANIZED_RUBBER.id, "rubber_block", "rubber", "vulcanized_rubber")
         return m
+    }
+
+    fun canonicalScriptKey(mat: MaterialType): String = when (mat) {
+        MaterialType.PEROXIDE -> "h2o2"
+        MaterialType.ALUMINUM_DUST -> "aluminium_dust"
+        MaterialType.SOLID_ALUMINUM -> "solid_aluminium"
+        MaterialType.SMOKE_FLARE -> "smoke_flare"
+        MaterialType.CRIMSON_FLARE_DUST -> "crimson_flare"
+        MaterialType.WHITE_FOUNTAIN_DUST -> "white_fountain"
+        MaterialType.DRAGON_BREATH_DUST -> "dragon_breath"
+        MaterialType.LIQUID_NITROGEN -> "ln2"
+        MaterialType.SUPERFLUID_HE -> "superfluid_helium"
+        MaterialType.VULCANIZED_RUBBER -> "rubber"
+        else -> mat.name.lowercase(Locale.US)
+    }
+
+    private val prioritySuggestionOrder: List<String> = listOf(
+        "h2o2", "sulfuric_acid", "nitric_acid", "hydrochloric_acid", "citric_acid",
+        "water", "kerosene", "ethanol", "petrol", "diesel", "hydrazine", "lox",
+        "charcoal_dust", "smoke_flare", "blast_powder", "flash_powder", "aluminium_dust",
+        "oxidiser_salt", "titanium_powder", "thermite", "honey", "soil", "snow",
+        "glass", "ceramic", "solid_gold", "solid_sodium", "solid_potassium", "concrete", "exploder"
+    )
+
+    private val aliasesByMaterialId: Map<Byte, List<String>> by lazy {
+        aliasMap.entries.groupBy({ it.value }, { it.key })
+    }
+
+    fun materialKeySuggestions(
+        query: String,
+        kindFilter: ScriptBlockKind? = null,
+        limit: Int = 12
+    ): List<ScriptMaterialHint> {
+        val cleanedQuery = normKey(query)
+        val candidates = ArrayList<ScriptMaterialHint>(MaterialType.entries.size)
+
+        MaterialType.entries.forEach { mat ->
+            if (mat == MaterialType.EMPTY || mat.isCustomSlot) return@forEach
+            val phase = mat.phase
+            val matchesKind = when (kindFilter) {
+                ScriptBlockKind.POWDER -> phase == PhaseState.POWDER
+                ScriptBlockKind.FLUID_MIX, ScriptBlockKind.FLUID -> phase == PhaseState.LIQUID
+                ScriptBlockKind.TAP -> phase == PhaseState.LIQUID || phase == PhaseState.POWDER
+                ScriptBlockKind.SOLID -> phase == PhaseState.SOLID
+                ScriptBlockKind.SCENE, null -> true
+            }
+            if (matchesKind) {
+                candidates += ScriptMaterialHint(
+                    key = canonicalScriptKey(mat),
+                    materialId = mat.id,
+                    displayName = mat.displayName.substringBefore(" ("),
+                    phase = phase
+                )
+            }
+        }
+
+        val includeCustomLiquids = kindFilter == null ||
+            kindFilter == ScriptBlockKind.FLUID_MIX ||
+            kindFilter == ScriptBlockKind.FLUID ||
+            kindFilter == ScriptBlockKind.TAP ||
+            kindFilter == ScriptBlockKind.SCENE
+        if (includeCustomLiquids) {
+            CustomFuelRegistry.getAllSpecs().forEach { spec ->
+                val specKey = normKey(spec.name).ifEmpty { "custom_fluid_${spec.slotId}" }
+                candidates += ScriptMaterialHint(
+                    key = specKey,
+                    materialId = spec.slotId,
+                    displayName = spec.name,
+                    phase = PhaseState.LIQUID
+                )
+            }
+        }
+
+        if (cleanedQuery.isEmpty()) {
+            val priorityIndex = prioritySuggestionOrder.withIndex().associate { it.value to it.index }
+            return candidates
+                .sortedWith(
+                    compareBy<ScriptMaterialHint>(
+                        { priorityIndex[it.key] ?: Int.MAX_VALUE },
+                        { it.key }
+                    )
+                )
+                .take(limit)
+        }
+
+        val scored = candidates.mapNotNull { hint ->
+            val keyLower = hint.key.lowercase(Locale.US)
+            val dispNorm = normKey(hint.displayName)
+            val aliases = aliasesByMaterialId[hint.materialId].orEmpty()
+            val score = when {
+                keyLower == cleanedQuery -> 0
+                aliases.any { it == cleanedQuery } -> 1
+                keyLower.startsWith(cleanedQuery) -> 2
+                dispNorm.startsWith(cleanedQuery) -> 3
+                aliases.any { it.startsWith(cleanedQuery) } -> 4
+                keyLower.contains(cleanedQuery) -> 5
+                dispNorm.contains(cleanedQuery) -> 6
+                aliases.any { it.contains(cleanedQuery) } -> 7
+                else -> return@mapNotNull null
+            }
+            score to hint
+        }
+
+        return scored
+            .sortedWith(compareBy<Pair<Int, ScriptMaterialHint>>({ it.first }, { it.second.key }))
+            .map { it.second }
+            .take(limit)
     }
 
     fun resolveMaterialId(rawKey: String): Byte? {
@@ -480,6 +610,7 @@ object FluidesScriptParser {
                         "", "%" -> ScriptAmountUnit.PERCENT
                         "g", "gr", "gram", "grams" -> ScriptAmountUnit.GRAMS
                         "ml" -> ScriptAmountUnit.MILLILITERS
+                        "l", "liter", "liters" -> ScriptAmountUnit.LITERS
                         else -> {
                             diagnostics += ScriptDiagnostic(
                                 line = lineNo,
@@ -654,7 +785,25 @@ object FluidesScriptParser {
                         "craft" -> blk.craftOnMix = parseBool(unwrapped)
                         "save" -> blk.saveItem = parseBool(unwrapped)
                         "spawn" -> blk.spawnNow = parseBool(unwrapped)
-                        "amount", "grains", "volume" -> blk.amount = unwrapped.toIntOrNull()?.coerceIn(1, 60000)
+                        "amount", "grains", "volume" -> {
+                            val amtMatch = Regex("^(\\d+)\\s*(l|liter|liters|ml|g|gr|gram|grams)?$", RegexOption.IGNORE_CASE)
+                                .matchEntire(unwrapped)
+                            if (amtMatch == null) {
+                                diagnostics += ScriptDiagnostic(
+                                    line = lineNo,
+                                    severity = ScriptDiagnosticSeverity.ERROR,
+                                    message = "Invalid @$key '$unwrapped'. Expected number with optional L, ml, or g (e.g. 45L, 24000, or 320g)."
+                                )
+                            } else {
+                                val rawNum = amtMatch.groupValues[1].toLongOrNull() ?: 1L
+                                val unitSuffix = amtMatch.groupValues[2].lowercase(Locale.US)
+                                val scaled = when (unitSuffix) {
+                                    "l", "liter", "liters" -> rawNum * 1000L
+                                    else -> rawNum
+                                }
+                                blk.amount = scaled.coerceIn(1L, 120000L).toInt()
+                            }
+                        }
                         "pos", "position" -> {
                             val coords = unwrapped.split(',').map { it.trim().toIntOrNull() }
                             if (coords.size != 2 || coords[0] == null || coords[1] == null) {

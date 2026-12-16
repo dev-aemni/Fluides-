@@ -1,5 +1,6 @@
 package com.example.simulation
 
+import java.util.Arrays
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -85,6 +86,8 @@ class FluidEngine(
     private val noCraftMask = BooleanArray(size)
     private val stampedTick = IntArray(size)
     private val cellColorBuffer = IntArray(size)
+    private val rowHasMover = BooleanArray(height) { true }
+    private val rowHasContent = BooleanArray(height) { true }
     val pixelBuffer = IntArray(renderSize)
 
     // Zero-allocation transient sub-pixel visual particle pool (rendered at 2x resolution)
@@ -320,6 +323,8 @@ class FluidEngine(
         fuelRemainder.fill(0f)
         noCraftMask.fill(false)
         stampedTick.fill(0)
+        rowHasMover.fill(false)
+        rowHasContent.fill(false)
         fxLife.fill(0f)
         fxCursor = 0
         activeFxParticleCount = 0
@@ -336,6 +341,8 @@ class FluidEngine(
     ) {
         ensureMaterialCache()
         clear()
+        rowHasMover.fill(true)
+        rowHasContent.fill(true)
         val count = min(size, loadedTypes.size)
         System.arraycopy(loadedTypes, 0, types, 0, count)
         System.arraycopy(loadedTemps, 0, temps, 0, count)
@@ -378,6 +385,8 @@ class FluidEngine(
 
     fun restoreFullState(state: FullEngineState) {
         clear()
+        rowHasMover.fill(true)
+        rowHasContent.fill(true)
         ambientTempC = state.ambientTempC
         gravityScale = state.gravityScale
         gravityX = state.gravityX
@@ -808,6 +817,89 @@ class FluidEngine(
         return true
     }
 
+    fun isNoCraftMasked(x: Int, y: Int): Boolean {
+        if (x !in 0 until width || y !in 0 until height) return false
+        return noCraftMask[y * width + x]
+    }
+
+    /**
+     * Builds a non-clumping layered/pocketed grain schedule where small pockets of minor
+     * reactive powders are nestled inside blankets of the dominant carrier powder.
+     */
+    fun buildPocketedDropSequence(
+        entries: List<Pair<MaterialType, Int>>
+    ): List<MaterialType> {
+        val valid = entries.filter { it.first.phase == PhaseState.POWDER && it.second > 0 }
+        if (valid.isEmpty()) return emptyList()
+        if (valid.size == 1) {
+            return List(valid[0].second) { valid[0].first }
+        }
+
+        val carrierIndex = valid.indices.maxWithOrNull(
+            compareBy<Int>(
+                { valid[it].second },
+                {
+                    val m = valid[it].first
+                    if (m == MaterialType.CHARCOAL_DUST || m == MaterialType.SMOKE_FLARE ||
+                        m == MaterialType.WOOD_DUST || m == MaterialType.COAL_DUST ||
+                        m == MaterialType.SAND || m == MaterialType.SOIL
+                    ) 1 else 0
+                }
+            )
+        ) ?: 0
+        val carrierMat = valid[carrierIndex].first
+        val totalCarrier = valid[carrierIndex].second
+        val minorEntries = valid.filterIndexed { idx, _ -> idx != carrierIndex }
+        val totalMinor = minorEntries.sumOf { it.second }.coerceAtLeast(1)
+
+        // Break minor powders into small 2..5 grain pockets distributed round-robin across minor types
+        val minorPockets = mutableListOf<List<MaterialType>>()
+        val remainingMinor = minorEntries.map { it.second }.toIntArray()
+        val targetPocketSize = (totalMinor / 6).coerceIn(2, 5)
+        var minorLeft = totalMinor
+        var cursor = 0
+        while (minorLeft > 0) {
+            if (remainingMinor[cursor] > 0) {
+                val take = min(remainingMinor[cursor], targetPocketSize)
+                minorPockets += List(take) { minorEntries[cursor].first }
+                remainingMinor[cursor] -= take
+                minorLeft -= take
+            }
+            cursor = (cursor + 1) % minorEntries.size
+        }
+
+        val numPockets = minorPockets.size.coerceAtLeast(1)
+        val result = ArrayList<MaterialType>(totalCarrier + totalMinor)
+        val baseCushion = ((totalCarrier * 0.18f).roundToInt()).coerceAtMost(totalCarrier)
+        val topCap = ((totalCarrier * 0.12f).roundToInt()).coerceAtMost(totalCarrier - baseCushion)
+        val midCarrier = (totalCarrier - baseCushion - topCap).coerceAtLeast(0)
+
+        repeat(baseCushion) { result.add(carrierMat) }
+
+        var midLeft = midCarrier
+        for (pIdx in minorPockets.indices) {
+            val layersLeft = numPockets - pIdx
+            val blanket = if (layersLeft > 0) midLeft / layersLeft else 0
+            val halfBlanket = blanket / 2
+            repeat(halfBlanket) {
+                if (midLeft > 0) {
+                    result.add(carrierMat)
+                    midLeft--
+                }
+            }
+            result.addAll(minorPockets[pIdx])
+            val otherHalf = (blanket - halfBlanket).coerceAtMost(midLeft)
+            repeat(otherHalf) {
+                if (midLeft > 0) {
+                    result.add(carrierMat)
+                    midLeft--
+                }
+            }
+        }
+        repeat(midLeft + topCap) { result.add(carrierMat) }
+        return result
+    }
+
     private fun spawnSparkCell(
         idx: Int,
         initVx: Float,
@@ -1099,6 +1191,7 @@ class FluidEngine(
         val perpX = if (upDy != 0) 1 else 0
         val perpY = if (upDx != 0) 1 else 0
 
+        rowHasMover.fill(false)
         for (y in 0 until h) {
             val rowOffset = y * w
             val inCoolZone = when {
@@ -1121,6 +1214,17 @@ class FluidEngine(
 
                 val matIdInt = matId.toInt() and 0x7F
                 val matPhaseO = matPhaseOrd[matIdInt]
+                if (matPhaseO != solidOrd) {
+                    rowHasMover[y] = true
+                    if (burning[idx] || matIsThermalSpecial[matIdInt] || matPhaseO == liqOrd || matPhaseO == PhaseState.GAS.ordinal) {
+                        if (y > 0) rowHasMover[y - 1] = true
+                        if (y + 1 < h) rowHasMover[y + 1] = true
+                    }
+                } else if (matIsThermalSpecial[matIdInt] || burning[idx] || temp >= 45f) {
+                    if (y > 0) rowHasMover[y - 1] = true
+                    rowHasMover[y] = true
+                    if (y + 1 < h) rowHasMover[y + 1] = true
+                }
                 // Lossless calm-interior skip: uniform non-special room-temp cells cannot melt, freeze, boil, ignite, or craft
                 if (!burning[idx] && x in 1 until w - 1 && y in 1 until h - 1 &&
                     !matIsThermalSpecial[matIdInt] && temp in 2f..28f
@@ -1277,7 +1381,10 @@ class FluidEngine(
                     } else if (matPhaseOrd[nIdInt] == solidOrd && nTemp < amb + 25f) {
                         hasCoolSurface = true
                     }
-                    if (nId == MaterialType.WATER.id || nId == MaterialType.HEAVY_BRINE.id || nId == MaterialType.ICE.id || nId == MaterialType.STEAM.id ||
+                    val isWaterVaporTrigger = nId == MaterialType.STEAM.id &&
+                        (BlockConfigRegistry.alkaliVaporSensitivityEnabled || flameStyle[nIdx].toInt() != 9)
+                    if (nId == MaterialType.WATER.id || nId == MaterialType.HEAVY_BRINE.id || nId == MaterialType.ICE.id ||
+                        isWaterVaporTrigger ||
                         nId == MaterialType.NITRIC_ACID.id || nId == MaterialType.SULFURIC_ACID.id || nId == MaterialType.HYDROCHLORIC_ACID.id ||
                         nId == MaterialType.CITRIC_ACID.id || nId == MaterialType.PEROXIDE.id
                     ) {
@@ -1461,32 +1568,34 @@ class FluidEngine(
                         }
                     }
                     MaterialType.STEAM.id -> {
-                        if (x > 0) {
-                            val li = idx - 1
-                            val lt = types[li]
-                            if (lt == MaterialType.SOLID_SODIUM.id || lt == MaterialType.SOLID_POTASSIUM.id || lt == MaterialType.SODIUM.id) {
-                                burning[li] = true
+                        if (BlockConfigRegistry.alkaliVaporSensitivityEnabled || flameStyle[idx].toInt() != 9) {
+                            if (x > 0) {
+                                val li = idx - 1
+                                val lt = types[li]
+                                if (lt == MaterialType.SOLID_SODIUM.id || lt == MaterialType.SOLID_POTASSIUM.id || lt == MaterialType.SODIUM.id) {
+                                    burning[li] = true
+                                }
                             }
-                        }
-                        if (x + 1 < w) {
-                            val ri = idx + 1
-                            val rt = types[ri]
-                            if (rt == MaterialType.SOLID_SODIUM.id || rt == MaterialType.SOLID_POTASSIUM.id || rt == MaterialType.SODIUM.id) {
-                                burning[ri] = true
+                            if (x + 1 < w) {
+                                val ri = idx + 1
+                                val rt = types[ri]
+                                if (rt == MaterialType.SOLID_SODIUM.id || rt == MaterialType.SOLID_POTASSIUM.id || rt == MaterialType.SODIUM.id) {
+                                    burning[ri] = true
+                                }
                             }
-                        }
-                        if (y > 0) {
-                            val ui = idx - w
-                            val ut = types[ui]
-                            if (ut == MaterialType.SOLID_SODIUM.id || ut == MaterialType.SOLID_POTASSIUM.id || ut == MaterialType.SODIUM.id) {
-                                burning[ui] = true
+                            if (y > 0) {
+                                val ui = idx - w
+                                val ut = types[ui]
+                                if (ut == MaterialType.SOLID_SODIUM.id || ut == MaterialType.SOLID_POTASSIUM.id || ut == MaterialType.SODIUM.id) {
+                                    burning[ui] = true
+                                }
                             }
-                        }
-                        if (y + 1 < h) {
-                            val di = idx + w
-                            val dt = types[di]
-                            if (dt == MaterialType.SOLID_SODIUM.id || dt == MaterialType.SOLID_POTASSIUM.id || dt == MaterialType.SODIUM.id) {
-                                burning[di] = true
+                            if (y + 1 < h) {
+                                val di = idx + w
+                                val dt = types[di]
+                                if (dt == MaterialType.SOLID_SODIUM.id || dt == MaterialType.SOLID_POTASSIUM.id || dt == MaterialType.SODIUM.id) {
+                                    burning[di] = true
+                                }
                             }
                         }
                         if (flameStyle[idx].toInt() == 9) {
@@ -1969,9 +2078,17 @@ class FluidEngine(
                         }
                     }
                     MaterialType.PEROXIDE.id -> {
-                        if (temp >= 140f || (hasAdjacentCatalyst && rng.nextFloat() < 0.07f)) {
+                        val hasAcidPartner = (x > 0 && (types[idx - 1] == MaterialType.SULFURIC_ACID.id || types[idx - 1] == MaterialType.NITRIC_ACID.id)) ||
+                            (x + 1 < w && (types[idx + 1] == MaterialType.SULFURIC_ACID.id || types[idx + 1] == MaterialType.NITRIC_ACID.id)) ||
+                            (y > 0 && (types[idx - w] == MaterialType.SULFURIC_ACID.id || types[idx - w] == MaterialType.NITRIC_ACID.id)) ||
+                            (y + 1 < h && (types[idx + w] == MaterialType.SULFURIC_ACID.id || types[idx + w] == MaterialType.NITRIC_ACID.id))
+                        if (hasAcidPartner && temp >= 65f && rng.nextFloat() < 0.08f) {
+                            emitFizzParticle(x, y, upDx, upDy, 0xFF99F6E4.toInt())
+                        }
+                        val boilThreshold = if (hasAcidPartner) 205f else 140f
+                        if (temp >= boilThreshold || (hasAdjacentCatalyst && rng.nextFloat() < 0.07f)) {
                             types[idx] = MaterialType.STEAM.id
-                            temps[idx] = 220f
+                            temps[idx] = if (hasAcidPartner) 215f else 220f
                             life[idx] = rng.nextInt(50, 85).toByte()
                             flameStyle[idx] = 0
                         }
@@ -2873,6 +2990,36 @@ class FluidEngine(
             return updatedTemp
         }
 
+        // 1b. Reactive Oxidising Acid Bath (Sulfuric or Nitric Acid + H2O2 Propellant)
+        if ((acidId == MaterialType.SULFURIC_ACID.id || acidId == MaterialType.NITRIC_ACID.id) &&
+            nId == MaterialType.PEROXIDE.id
+        ) {
+            val inAcidSafeVessel = isAdjacentToAcidSafeWall(acidX, acidY) || isAdjacentToAcidSafeWall(nx, ny)
+            val targetCap = if (inAcidSafeVessel) 215f else 175f
+            val heatStep = if (inAcidSafeVessel) 8.5f else 5.5f
+            if (updatedTemp < targetCap) {
+                updatedTemp = min(targetCap, updatedTemp + heatStep)
+            }
+            temps[nIdx] = max(temps[nIdx], min(targetCap, temps[nIdx] + heatStep))
+            val fizzChance = if (inAcidSafeVessel) 0.24f else 0.14f
+            if (rng.nextFloat() < fizzChance) {
+                emitFizzParticle(nx, ny, upDx, upDy, 0xFF99F6E4.toInt())
+                emitFizzParticle(acidX, acidY, upDx, upDy, 0xFFFFFFFF.toInt())
+            }
+            val ux = nx + upDx
+            val uy = ny + upDy
+            if (inAcidSafeVessel && updatedTemp >= 115f && ux in 0 until w && uy in 0 until h &&
+                types[uy * w + ux] == MaterialType.EMPTY.id && rng.nextFloat() < 0.035f
+            ) {
+                val upIdx = uy * w + ux
+                types[upIdx] = MaterialType.STEAM.id
+                temps[upIdx] = min(195f, updatedTemp)
+                life[upIdx] = rng.nextInt(14, 24).toByte()
+                flameStyle[upIdx] = 9
+            }
+            return updatedTemp
+        }
+
         // 2. Vigorous Chalk (CaCO3) effervescent fizzing across all 4 acids
         if (nId == MaterialType.CHALK.id) {
             val chalkRate = when (acidId) {
@@ -2913,25 +3060,43 @@ class FluidEngine(
             return updatedTemp
         }
 
-        // 3. Organic dehydration charring (Sulfuric Acid only!)
-        if (acidId == MaterialType.SULFURIC_ACID.id &&
-            (nId == MaterialType.PLANK.id || nId == MaterialType.PARAFFIN_WAX.id || nId == MaterialType.WOOD_DUST.id ||
-                nId == MaterialType.TREE_SAP.id || nId == MaterialType.SOLID_COAL.id || nId == MaterialType.HONEY.id)
-        ) {
-            if (rng.nextFloat() < 0.055f) {
-                types[nIdx] = MaterialType.CHARCOAL_DUST.id
-                temps[nIdx] = 145f
-                life[nIdx] = 100
-                fuelRemainder[nIdx] = 100f
+        // 3. Organic dehydration charring & Reactive Oxidising Acid Bath breakdown
+        val hasPeroxideBoost = isAdjacentToMaterial(acidX, acidY, MaterialType.PEROXIDE.id) ||
+            isAdjacentToMaterial(nx, ny, MaterialType.PEROXIDE.id)
+        val isReactiveBath = hasPeroxideBoost || updatedTemp >= 85f
+        val isPrimaryOrganic = nId == MaterialType.PLANK.id || nId == MaterialType.PARAFFIN_WAX.id ||
+            nId == MaterialType.WOOD_DUST.id || nId == MaterialType.TREE_SAP.id ||
+            nId == MaterialType.SOLID_COAL.id || nId == MaterialType.HONEY.id ||
+            nId == MaterialType.SOIL.id
+        val isCarbonResidue = nId == MaterialType.CHARCOAL_DUST.id || nId == MaterialType.COAL_DUST.id
+        val canChar = (acidId == MaterialType.SULFURIC_ACID.id && (isPrimaryOrganic || (isReactiveBath && isCarbonResidue))) ||
+            (acidId == MaterialType.NITRIC_ACID.id && hasPeroxideBoost && (isPrimaryOrganic || isCarbonResidue))
+        if (canChar) {
+            val charRate = when {
+                isReactiveBath && isPrimaryOrganic -> 0.24f
+                isReactiveBath && isCarbonResidue -> 0.16f
+                else -> 0.055f
+            }
+            if (rng.nextFloat() < charRate) {
+                if (isReactiveBath && (isCarbonResidue || rng.nextFloat() < 0.35f)) {
+                    types[nIdx] = if (rng.nextFloat() < 0.65f) MaterialType.SMOKE.id else MaterialType.EMPTY.id
+                    temps[nIdx] = if (types[nIdx] == MaterialType.SMOKE.id) 165f else ambientTempC
+                    life[nIdx] = if (types[nIdx] == MaterialType.SMOKE.id) rng.nextInt(14, 24).toByte() else 0
+                } else {
+                    types[nIdx] = MaterialType.CHARCOAL_DUST.id
+                    temps[nIdx] = if (isReactiveBath) 175f else 145f
+                    life[nIdx] = 100
+                    fuelRemainder[nIdx] = 100f
+                }
                 burning[nIdx] = false
-                updatedTemp = min(220f, updatedTemp + 28f)
-                emitFizzParticle(nx, ny, upDx, upDy, 0xFFFDBA74.toInt())
+                updatedTemp = min(240f, updatedTemp + if (isReactiveBath) 38f else 28f)
+                emitFizzParticle(nx, ny, upDx, upDy, if (isReactiveBath) 0xFF99F6E4.toInt() else 0xFFFDBA74.toInt())
                 val sx = nx + upDx
                 val sy = ny + upDy
                 if (sx in 0 until w && sy in 0 until h && types[sy * w + sx] == MaterialType.EMPTY.id) {
                     val sIdx = sy * w + sx
                     types[sIdx] = MaterialType.SMOKE.id
-                    temps[sIdx] = 135f
+                    temps[sIdx] = if (isReactiveBath) 155f else 135f
                     life[sIdx] = 18
                 }
             }
@@ -2998,6 +3163,34 @@ class FluidEngine(
             }
         }
         return updatedTemp
+    }
+
+    private fun isAdjacentToAcidSafeWall(x: Int, y: Int): Boolean {
+        val w = width
+        val h = height
+        for (dir in 0..3) {
+            val nx = if (dir == 0) x - 1 else if (dir == 1) x + 1 else x
+            val ny = if (dir == 2) y - 1 else if (dir == 3) y + 1 else y
+            if (nx !in 0 until w || ny !in 0 until h) continue
+            val t = types[ny * w + nx]
+            if (t == MaterialType.GLASS.id || t == MaterialType.CERAMIC.id ||
+                t == MaterialType.SOLID_GOLD.id || t == MaterialType.SOLID_TITANIUM.id ||
+                t == MaterialType.OBSIDIAN.id || t == MaterialType.INDESTRUCTIBLE.id
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isAdjacentToMaterial(x: Int, y: Int, targetId: Byte): Boolean {
+        val w = width
+        val h = height
+        if (x > 0 && types[y * w + (x - 1)] == targetId) return true
+        if (x + 1 < w && types[y * w + (x + 1)] == targetId) return true
+        if (y > 0 && types[(y - 1) * w + x] == targetId) return true
+        if (y + 1 < h && types[(y + 1) * w + x] == targetId) return true
+        return false
     }
 
     private fun emitFizzParticle(gx: Int, gy: Int, upDx: Int, upDy: Int, colorArgb: Int) {
@@ -3509,6 +3702,7 @@ class FluidEngine(
         val yRange = if (scanVerticalDown) (h - 1 downTo 0) else (0 until h)
         var sawLiquid = false
         for (y in yRange) {
+            if (!rowHasMover[y]) continue
             val alternate = ((y + tickCounter) and 1) == 0
             val xRange = if (abs(gx) > 0.35f) {
                 if (scanHorizontalRight) (w - 1 downTo 0) else (0 until w)
@@ -4511,7 +4705,7 @@ class FluidEngine(
     }
 
     private fun moveGas2D(x: Int, y: Int, idx: Int, gasId: Byte, gx: Float, gy: Float) {
-        if (gasId == MaterialType.STEAM.id) {
+        if (gasId == MaterialType.STEAM.id && (BlockConfigRegistry.alkaliVaporSensitivityEnabled || flameStyle[idx].toInt() != 9)) {
             if (x > 0) {
                 val li = idx - 1
                 val lt = types[li]
@@ -4776,9 +4970,11 @@ class FluidEngine(
         for (y in 0 until h) {
             val row = y * w
             val inY = y in 1 until h - 1
+            var anyNonEmpty = false
             for (x in 0 until w) {
                 val i = row + x
                 val matId = types[i]
+                if (matId != emptyId) anyNonEmpty = true
                 cellColorBuffer[i] = if (isThermal) {
                     temperatureToThermalArgb(temps[i], matId != emptyId)
                 } else if (matId == emptyId && inY && x in 1 until w - 1 &&
@@ -4790,11 +4986,16 @@ class FluidEngine(
                     renderMaterialArgb(matId, x, y, i, downDx, downDy)
                 }
             }
+            rowHasContent[y] = anyNonEmpty
         }
 
         for (y in 0 until h) {
             val row = y * w
             val outY = y * 2
+            if (!isThermal && !rowHasContent[y] && (y == 0 || !rowHasContent[y - 1]) && (y == h - 1 || !rowHasContent[y + 1])) {
+                Arrays.fill(pixelBuffer, outY * rw, (outY + 2) * rw, black)
+                continue
+            }
             for (x in 0 until w) {
                 val i = row + x
                 val matId = types[i]
@@ -4928,6 +5129,34 @@ class FluidEngine(
                         pixelBuffer[o0 + 1] = if (h0 == 1) aCol else bCol
                         pixelBuffer[o1] = if (h0 == 2) aCol else bCol
                         pixelBuffer[o1 + 1] = if (h0 == 3) aCol else bCol
+                    }
+                    matId == MaterialType.GLASS.id || matId == MaterialType.CERAMIC.id -> {
+                        val rimColor = if (matId == MaterialType.GLASS.id) 0xFFBAE6FD.toInt() else 0xFFF1F5F9.toInt()
+                        val rimStrength = if (matId == MaterialType.GLASS.id) 0.56f else 0.42f
+                        var c00 = baseColor; var c10 = baseColor
+                        var c01 = baseColor; var c11 = baseColor
+                        val edgeTop = upIdx >= 0 && types[upIdx] != matId
+                        val edgeBottom = downIdx >= 0 && types[downIdx] != matId
+                        val edgeLeft = leftIdx >= 0 && types[leftIdx] != matId
+                        val edgeRight = rightIdx >= 0 && types[rightIdx] != matId
+                        if (edgeTop) {
+                            c00 = lerpColor(c00, rimColor, rimStrength)
+                            c10 = lerpColor(c10, rimColor, rimStrength)
+                        }
+                        if (edgeLeft) {
+                            c00 = lerpColor(c00, rimColor, rimStrength * 0.85f)
+                            c01 = lerpColor(c01, rimColor, rimStrength * 0.85f)
+                        }
+                        if (edgeRight) {
+                            c10 = lerpColor(c10, rimColor, rimStrength * 0.65f)
+                            c11 = lerpColor(c11, rimColor, rimStrength * 0.65f)
+                        }
+                        if (edgeBottom) {
+                            c01 = lerpColor(c01, rimColor, rimStrength * 0.55f)
+                            c11 = lerpColor(c11, rimColor, rimStrength * 0.55f)
+                        }
+                        pixelBuffer[o0] = c00; pixelBuffer[o0 + 1] = c10
+                        pixelBuffer[o1] = c01; pixelBuffer[o1 + 1] = c11
                     }
                     else -> {
                         pixelBuffer[o0] = baseColor; pixelBuffer[o0 + 1] = baseColor
@@ -5484,9 +5713,22 @@ class FluidEngine(
                     else -> matBaseColor[matIdInt]
                 }
             }
+            MaterialType.GLASS.id -> {
+                val sheen = ((x * 5 + y * 11) and 3) == 0
+                val tint = if (sheen) 0xFFE0F2FE.toInt() else matBaseColor[matIdInt]
+                val backdrop = sampleTranslucentBackdropArgb(x, y, matId)
+                var base = lerpColor(backdrop, tint, 0.30f)
+                if (temp > 420f) {
+                    val glow = ((temp - 420f) / 850f).coerceIn(0f, 0.82f)
+                    base = lerpColor(base, 0xFFF97316.toInt(), glow)
+                }
+                return base
+            }
             MaterialType.CERAMIC.id -> {
                 val seam = (x and 3) == 0 || (y and 3) == 0
-                var base = if (seam) matAccentColor[matIdInt] else matBaseColor[matIdInt]
+                val ceramicTint = if (seam) matAccentColor[matIdInt] else matBaseColor[matIdInt]
+                val backdrop = sampleTranslucentBackdropArgb(x, y, matId)
+                var base = lerpColor(backdrop, ceramicTint, 0.48f)
                 if (temp > 900f) {
                     val glow = ((temp - 900f) / 1500f).coerceIn(0f, 0.72f)
                     base = lerpColor(base, 0xFFFB923C.toInt(), glow)
@@ -5514,7 +5756,7 @@ class FluidEngine(
             else -> {
                 val shimmer = ((x * 5 + y * 11) and 3) == 0
                 var base = if (shimmer) matAccentColor[matIdInt] else matBaseColor[matIdInt]
-                if ((matId == MaterialType.STEEL.id || matId == MaterialType.BASALT.id || matId == MaterialType.GLASS.id || matId == MaterialType.LEAD.id) && temp > 420f) {
+                if ((matId == MaterialType.STEEL.id || matId == MaterialType.BASALT.id || matId == MaterialType.LEAD.id) && temp > 420f) {
                     val glow = ((temp - 420f) / 850f).coerceIn(0f, 0.85f)
                     base = lerpColor(base, 0xFFF97316.toInt(), glow)
                 }
@@ -5533,6 +5775,60 @@ class FluidEngine(
                 return base
             }
         }
+    }
+
+    private fun sampleTranslucentBackdropArgb(x: Int, y: Int, selfId: Byte): Int {
+        val w = width
+        val h = height
+        var rAcc = 0f
+        var gAcc = 0f
+        var bAcc = 0f
+        var wAcc = 0f
+        val otherGlassId = if (selfId == MaterialType.GLASS.id) MaterialType.CERAMIC.id else MaterialType.GLASS.id
+        val liqOrd = PhaseState.LIQUID.ordinal
+        val gasOrd = PhaseState.GAS.ordinal
+        for (dy in -2..2) {
+            val ny = y + dy
+            if (ny !in 0 until h) continue
+            val row = ny * w
+            for (dx in -2..2) {
+                if (dx == 0 && dy == 0) continue
+                val d2 = dx * dx + dy * dy
+                if (d2 > 5) continue
+                val nx = x + dx
+                if (nx !in 0 until w) continue
+                val nIdx = row + nx
+                val nId = types[nIdx]
+                if (nId == selfId || nId == otherGlassId) continue
+                val distW = if (d2 <= 1) 1.0f else if (d2 == 2) 0.72f else 0.45f
+                if (nId == MaterialType.EMPTY.id) {
+                    wAcc += distW * 0.35f
+                    continue
+                }
+                val nIdInt = nId.toInt() and 0x7F
+                val nPhaseO = matPhaseOrd[nIdInt]
+                val c = when {
+                    nId == MaterialType.FIRE.id || nId == MaterialType.BLUE_FLAME.id ||
+                        nId == MaterialType.CHEMICAL_FLAME.id || nId == MaterialType.SPARK.id -> 0xFFFFB703.toInt()
+                    else -> matBaseColor[nIdInt]
+                }
+                val contentW = when {
+                    burning[nIdx] || nId == MaterialType.LAVA.id || nId == MaterialType.MOLTEN_METAL.id -> distW * 1.65f
+                    nPhaseO == liqOrd -> distW * 1.40f
+                    nPhaseO == gasOrd -> distW * 0.90f
+                    else -> distW * 0.75f
+                }
+                rAcc += ((c ushr 16) and 0xFF) * contentW
+                gAcc += ((c ushr 8) and 0xFF) * contentW
+                bAcc += (c and 0xFF) * contentW
+                wAcc += contentW
+            }
+        }
+        if (wAcc <= 0.001f) return 0xFF000000.toInt()
+        val r = (rAcc / wAcc).roundToInt().coerceIn(0, 255)
+        val g = (gAcc / wAcc).roundToInt().coerceIn(0, 255)
+        val b = (bAcc / wAcc).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun renderThreeStopFlame(tipColor: Int, midColor: Int, coreColor: Int, ttl: Float): Int {

@@ -88,6 +88,7 @@ import com.example.simulation.FlameabilityMath
 import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
 import com.example.simulation.MiscibilityGroup
+import com.example.simulation.PowderDispenseMode
 import com.example.simulation.PowderMixDraft
 import com.example.simulation.PowderRecipe
 import com.example.simulation.PowderRecipeRegistry
@@ -902,6 +903,29 @@ fun CustomFuelDesignerSheet(
                             valueRange = 1f..99f,
                             modifier = Modifier.testTag("custom_fuel_yy_slider")
                         )
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_fuel_yy_scale_info")
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(8.dp)
+                            ) {
+                                Text(
+                                    text = "Ignition Tier: ${FlameabilityMath.ignitionTierLabel(flameYY)} • Flash ${flashPointC.roundToInt()} °C",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${FlameabilityMath.YY_SCALE_REFERENCE}. Peak Flame (e.g. 1,700°C+) is tuned independently below.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1147,7 +1171,7 @@ fun AutoPowderMixSheet(
     recipes: List<PowderRecipe> = PowderRecipeRegistry.allRecipes(),
     onDraftChange: (PowderMixDraft) -> Unit,
     onResetDraft: () -> Unit = {},
-    onStartAutoPowderMix: (mixName: String, entries: List<Pair<MaterialType, Int>>, autoCraftOnMix: Boolean) -> Unit,
+    onStartAutoPowderMix: (mixName: String, entries: List<Pair<MaterialType, Int>>, dispenseMode: PowderDispenseMode) -> Unit,
     onSaveCustomPowderRecipe: (id: String?, name: String, entries: List<Pair<MaterialType, Int>>, customColorArgb: Int?, flameabilityHint: String?) -> PowderRecipe = { id, name, entries, col, hint ->
         PowderRecipeRegistry.buildCustomRecipe(id ?: "custom_${System.currentTimeMillis()}", name, entries, col, hint)
     },
@@ -1163,13 +1187,16 @@ fun AutoPowderMixSheet(
     }
     val isCustomMode = draft.isCustomMode
     val customMixName = draft.customMixName
-    val autoCraftOnMix = draft.autoCraftOnMix
+    val dispenseMode = draft.dispenseMode
     val ingredientsState = draft.ingredients
     var showAddPowderPicker by remember { mutableStateOf(false) }
 
     fun loadRecipeIntoEditor(recipe: PowderRecipe) {
         onDraftChange(
-            PowderMixDraft.fromRecipe(recipe).copy(autoCraftOnMix = draft.autoCraftOnMix)
+            PowderMixDraft.fromRecipe(recipe).copy(
+                autoCraftOnMix = draft.autoCraftOnMix,
+                dispenseMode = draft.dispenseMode
+            )
         )
     }
 
@@ -1240,6 +1267,7 @@ fun AutoPowderMixSheet(
                                     customColorArgb = null,
                                     flameabilityHint = null,
                                     autoCraftOnMix = draft.autoCraftOnMix,
+                                    dispenseMode = draft.dispenseMode,
                                     ingredients = listOf(
                                         MaterialType.OXIDISER_SALT to 80,
                                         MaterialType.ALUMINUM_DUST to 60,
@@ -1614,25 +1642,69 @@ fun AutoPowderMixSheet(
                 }
             }
 
-            // Blend Mode
+            // Dispense & Layering Mode
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
-                    selected = autoCraftOnMix,
-                    onClick = { onDraftChange(draft.copy(autoCraftOnMix = true)) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("powder_mix_mode_craft")
+                    selected = dispenseMode == PowderDispenseMode.CRAFT,
+                    onClick = {
+                        onDraftChange(
+                            draft.copy(
+                                autoCraftOnMix = true,
+                                dispenseMode = PowderDispenseMode.CRAFT
+                            )
+                        )
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("powder_mix_mode_craft")
                 ) {
                     Text("Blend & Craft", maxLines = 1)
                 }
                 SegmentedButton(
-                    selected = !autoCraftOnMix,
-                    onClick = { onDraftChange(draft.copy(autoCraftOnMix = false)) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("powder_mix_mode_raw")
+                    selected = dispenseMode == PowderDispenseMode.RAW,
+                    onClick = {
+                        onDraftChange(
+                            draft.copy(
+                                autoCraftOnMix = false,
+                                dispenseMode = PowderDispenseMode.RAW
+                            )
+                        )
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("powder_mix_mode_raw")
                 ) {
-                    Text("Raw Ratio Grains", maxLines = 1)
+                    Text("Raw Ratio", maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = dispenseMode == PowderDispenseMode.POCKETED,
+                    onClick = {
+                        onDraftChange(
+                            draft.copy(
+                                autoCraftOnMix = false,
+                                dispenseMode = PowderDispenseMode.POCKETED
+                            )
+                        )
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("powder_mix_mode_pocketed")
+                ) {
+                    Text("Pocketed", maxLines = 1)
                 }
             }
+            Text(
+                text = when (dispenseMode) {
+                    PowderDispenseMode.CRAFT -> "Uniform blend that auto-crafts base powders into pyrotechnic/thermite compounds."
+                    PowderDispenseMode.RAW -> "Uniform blend keeping individual raw grains without auto-crafting."
+                    PowderDispenseMode.POCKETED -> "Scatters small non-clumping pockets of minor reactive powders inside the dominant carrier bed without premixing."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Overall Batch Scaler (scales all powders proportionally while keeping exact ratios!)
             Text(
@@ -1721,7 +1793,7 @@ fun AutoPowderMixSheet(
                 Button(
                     onClick = {
                         val mixTitle = if (isCustomMode) customMixName.ifBlank { "Custom Mix" } else selectedRecipe.name
-                        onStartAutoPowderMix(mixTitle, ingredientsState, autoCraftOnMix)
+                        onStartAutoPowderMix(mixTitle, ingredientsState, dispenseMode)
                     },
                     enabled = ingredientsState.isNotEmpty(),
                     modifier = Modifier
@@ -1730,7 +1802,7 @@ fun AutoPowderMixSheet(
                 ) {
                     Icon(Icons.Rounded.Grain, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Dispense & Mix")
+                    Text(if (dispenseMode == PowderDispenseMode.POCKETED) "Layer Pockets" else "Dispense & Mix")
                 }
             }
         }

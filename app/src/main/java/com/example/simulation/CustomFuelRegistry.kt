@@ -62,6 +62,25 @@ object FlameabilityMath {
         val clamped = yy.coerceIn(1, 99)
         return (((clamped - 1f) / 95f) * 1060f) - 260f
     }
+
+    fun ignitionTierLabel(yy: Int): String = when (yy.coerceIn(1, 99)) {
+        in 1..20 -> "Spark / Cryo-Instant (-260°C to -48°C)"
+        in 21..35 -> "Light Vapor / Warm Match (-37°C to 119°C)"
+        in 36..55 -> "Open Flame / Preheated (131°C to 342°C)"
+        in 56..75 -> "Hot Torch / Ember Ignition (354°C to 565°C)"
+        else -> "Extreme Torch / 1,700°C+ Threshold (${flashPointForYY(yy).roundToInt()}°C)"
+    }
+
+    val YY_SCALE_REFERENCE: List<Pair<String, String>> = listOf(
+        "YY 01" to "-260°C (cryogenic instant)",
+        "YY 20" to "-48°C (petrol / volatile)",
+        "YY 28" to "41°C (kerosene)",
+        "YY 40" to "175°C (blast / heavy oil)",
+        "YY 59" to "387°C (magnesium)",
+        "YY 75" to "565°C (metal dust)",
+        "YY 92" to "755°C (thermite)",
+        "YY 99" to "833°C max ignition threshold"
+    )
 }
 
 object CustomFuelRegistry {

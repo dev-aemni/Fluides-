@@ -44,7 +44,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +55,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +89,24 @@ fun FluidesScriptSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val parsed = remember(scriptText) { FluidesScriptParser.parse(scriptText) }
 
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(scriptText, TextRange(scriptText.length)))
+    }
+    if (fieldValue.text != scriptText) {
+        fieldValue = TextFieldValue(scriptText, TextRange(scriptText.length))
+    }
+
+    val autocompleteCtx = remember(fieldValue.text, fieldValue.selection) {
+        computeScriptAutocompleteContext(fieldValue.text, fieldValue.selection.end)
+    }
+    val keySuggestions = remember(autocompleteCtx.query, autocompleteCtx.blockKind) {
+        FluidesScriptParser.materialKeySuggestions(
+            query = autocompleteCtx.query,
+            kindFilter = autocompleteCtx.blockKind,
+            limit = 14
+        )
+    }
+
     val quickTokens = remember {
         listOf(
             "@typ.Powder." to "@typ.Powder.",
@@ -94,7 +117,10 @@ fun FluidesScriptSheet(
             "@name:()" to "@name:(Custom)",
             "@color:#" to "@color:#38BDF8",
             "@maker{}%" to "@maker{water(50), kerosene(50)}%",
+            "@maker{}l" to "@maker{sulfuric_acid(20), h2o2(25)}l",
             "@maker{}g" to "@maker{oxidiser_salt(60), charcoal_dust(40)}g",
+            "@mode:pocketed" to "@mode:pocketed",
+            "@amount:45L" to "@amount:45L",
             "@flameability:" to "@flameability:18/25",
             "@pos:(x,y)" to "@pos:(81, 60)",
             "@.fluides" to "@.fluides"
@@ -220,8 +246,13 @@ fun FluidesScriptSheet(
             // Code Editor Field with live Fluides Script syntax highlighting
             val scriptVisualTransformation = remember { FluidesScriptVisualTransformation() }
             OutlinedTextField(
-                value = scriptText,
-                onValueChange = onScriptTextChange,
+                value = fieldValue,
+                onValueChange = { nextVal ->
+                    fieldValue = nextVal
+                    if (nextVal.text != scriptText) {
+                        onScriptTextChange(nextVal.text)
+                    }
+                },
                 label = { Text("Script Code (@typ.<Type>. ... @.fluides)") },
                 textStyle = TextStyle(
                     fontFamily = FontFamily.Monospace,
@@ -237,6 +268,67 @@ fun FluidesScriptSheet(
                     .testTag("fluides_script_input")
             )
 
+            // Material Key Autocomplete & Reference Bar
+            if (keySuggestions.isNotEmpty()) {
+                val filterDesc = autocompleteCtx.blockKind?.label?.let { " for @typ.$it" } ?: ""
+                val queryDesc = if (autocompleteCtx.query.isNotEmpty()) " • matching \"${autocompleteCtx.query}\"" else ""
+                Text(
+                    text = "Material Keys$filterDesc$queryDesc (tap to insert)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("script_key_autocomplete_row")
+                ) {
+                    items(keySuggestions, key = { "${it.key}_${it.materialId}" }) { hint ->
+                        AssistChip(
+                            onClick = {
+                                val nextVal = applyMaterialKeySuggestion(fieldValue, autocompleteCtx, hint.key)
+                                fieldValue = nextVal
+                                if (nextVal.text != scriptText) {
+                                    onScriptTextChange(nextVal.text)
+                                }
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(MaterialCatalog.baseColor(hint.materialId)))
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                                )
+                            },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = hint.key,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    )
+                                    Text(
+                                        text = hint.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("script_hint_${hint.key}")
+                        )
+                    }
+                }
+            }
+
             // Compact syntax color key
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -249,7 +341,7 @@ fun FluidesScriptSheet(
                         "material" to Color(0xFF34D399),
                         "#hex" to Color(0xFFF472B6),
                         "num/ratio" to Color(0xFFFDBA74),
-                        "%|g|ml" to Color(0xFFFBBF24),
+                        "%|l|ml|g" to Color(0xFFFBBF24),
                         "// note" to Color(0xFF64748B)
                     ),
                     key = { it.first }
@@ -285,14 +377,17 @@ fun FluidesScriptSheet(
                     AssistChip(
                         onClick = {
                             val sep = if (scriptText.isEmpty() || scriptText.endsWith("\n")) "" else "\n"
-                            onScriptTextChange(scriptText + sep + snippet)
+                            val updated = scriptText + sep + snippet
+                            fieldValue = TextFieldValue(updated, TextRange(updated.length))
+                            onScriptTextChange(updated)
                         },
                         label = {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
                             )
-                        }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }
@@ -333,10 +428,10 @@ fun FluidesScriptSheet(
                         val title = blk.name ?: blk.baseMaterialId?.let { MaterialCatalog.displayName(it).substringBefore(" (") } ?: blk.kind.label
                         val summary = when (blk.kind) {
                             ScriptBlockKind.POWDER -> {
-                                val unitLbl = if (blk.unit.suffix == "g") "g" else "%"
-                                "${blk.ingredients.size} powder(s) [$unitLbl]"
+                                val modeTag = blk.mode?.let { " • $it" } ?: ""
+                                "${blk.ingredients.size} powder(s) [${blk.unit.suffix}]$modeTag"
                             }
-                            ScriptBlockKind.FLUID_MIX -> "${blk.ingredients.size} fluid(s) • ${blk.mode ?: "blended"}"
+                            ScriptBlockKind.FLUID_MIX -> "${blk.ingredients.size} fluid(s) [${blk.unit.suffix}] • ${blk.mode ?: "blended"}"
                             ScriptBlockKind.FLUID -> {
                                 val fc = if (blk.flameabilityXX != null && blk.flameabilityYY != null) {
                                     "Flameability ${blk.flameabilityXX.toString().padStart(2, '0')}/${blk.flameabilityYY.toString().padStart(2, '0')}"
@@ -444,13 +539,15 @@ object FluidesScriptSyntaxHighlighter {
     private val DIRECTIVE_REGEX = Regex("@[A-Za-z_][A-Za-z0-9_]*:?")
     private val HEX_COLOR_REGEX = Regex("#[0-9A-Fa-f]{6,8}\\b")
     private val NUMBER_RATIO_REGEX = Regex("(?<![A-Za-z0-9_#])[-+]?\\d+(?:\\.\\d+)?(?:/\\d{1,2})?")
-    private val UNIT_AFTER_BRACE_REGEX = Regex("(?<=\\})(%|g|ml)\\b", RegexOption.IGNORE_CASE)
+    private val UNIT_AFTER_BRACE_REGEX = Regex("(?<=\\})(%|(?:g|ml|l)(?![A-Za-z0-9_]))", RegexOption.IGNORE_CASE)
+    private val AMOUNT_UNIT_REGEX = Regex("(?<=\\d)(l|ml|g)(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
     private val IDENT_REGEX = Regex("\\b[A-Za-z][A-Za-z0-9_]*\\b")
     private val PUNCT_REGEX = Regex("[{}(),:]")
 
     private val KEYWORDS = setOf(
         "true", "false", "yes", "no", "on", "off",
-        "blended", "layered", "amber", "orange", "blue", "magenta", "purple",
+        "blended", "sequential", "layered", "pocketed", "raw", "craft",
+        "amber", "orange", "blue", "magenta", "purple",
         "cyan", "crimson", "red", "yellow", "gold", "white", "emerald", "green",
         "hydrocarbon", "aqueous", "amphiphilic", "metal", "none", "immiscible"
     )
@@ -534,8 +631,15 @@ object FluidesScriptSyntaxHighlighter {
                 )
             }
 
-            // 4. Units (% | g | ml) right after @maker{...}
+            // 4. Units (% | g | ml | l) right after @maker{...} and after @amount digits
             for (m in UNIT_AFTER_BRACE_REGEX.findAll(code)) {
+                builder.addStyle(
+                    SpanStyle(color = COLOR_UNIT, fontWeight = FontWeight.Bold),
+                    lineStart + m.range.first,
+                    lineStart + m.range.last + 1
+                )
+            }
+            for (m in AMOUNT_UNIT_REGEX.findAll(code)) {
                 builder.addStyle(
                     SpanStyle(color = COLOR_UNIT, fontWeight = FontWeight.Bold),
                     lineStart + m.range.first,
@@ -602,4 +706,80 @@ object FluidesScriptSyntaxHighlighter {
         }
     }
 }
+
+private data class ScriptAutocompleteContext(
+    val query: String,
+    val tokenStart: Int,
+    val tokenEnd: Int,
+    val blockKind: ScriptBlockKind?,
+    val insideMakerBraces: Boolean
+)
+
+private fun computeScriptAutocompleteContext(text: String, rawCursor: Int): ScriptAutocompleteContext {
+    val cursor = rawCursor.coerceIn(0, text.length)
+    val before = text.substring(0, cursor)
+
+    // Detect most recent open @typ.<Kind>. before cursor (unless closed by @.fluides after it)
+    val typMatches = Regex("@typ\\.([A-Za-z_]+)\\.?", RegexOption.IGNORE_CASE).findAll(before).toList()
+    val lastTyp = typMatches.lastOrNull()
+    val lastClose = Regex("@\\.fluides\\b", RegexOption.IGNORE_CASE).findAll(before).lastOrNull()
+    val activeKind = if (lastTyp != null && (lastClose == null || lastTyp.range.first > lastClose.range.last)) {
+        when (lastTyp.groupValues[1].lowercase()) {
+            "powder", "powdermix", "powders" -> ScriptBlockKind.POWDER
+            "fluidmix", "fluid_mix", "fluidmixing", "autopour", "liquidmix", "mix" -> ScriptBlockKind.FLUID_MIX
+            "fluid", "liquid", "fuel", "customfluid", "oil" -> ScriptBlockKind.FLUID
+            "tap", "valve", "emitter" -> ScriptBlockKind.TAP
+            "solid", "block", "wall" -> ScriptBlockKind.SOLID
+            "scene" -> ScriptBlockKind.SCENE
+            else -> null
+        }
+    } else null
+
+    val lastMakerOpen = before.lastIndexOf("@maker{")
+    val lastMakerClose = before.lastIndexOf('}')
+    val insideMaker = lastMakerOpen >= 0 && lastMakerOpen > lastMakerClose
+
+    // Walk backwards from cursor to extract partial material identifier token
+    var start = cursor
+    while (start > 0) {
+        val ch = before[start - 1]
+        if (ch.isLetterOrDigit() || ch == '_' || ch == '-') {
+            start--
+        } else {
+            break
+        }
+    }
+    // Don't treat a '@directive' name or '#hex' color as a material query
+    val precededByDirectiveOrHex = start > 0 && (before[start - 1] == '@' || before[start - 1] == '#')
+    val token = if (precededByDirectiveOrHex) "" else before.substring(start, cursor)
+    val safeStart = if (precededByDirectiveOrHex) cursor else start
+
+    return ScriptAutocompleteContext(
+        query = token,
+        tokenStart = safeStart,
+        tokenEnd = cursor,
+        blockKind = activeKind,
+        insideMakerBraces = insideMaker
+    )
+}
+
+private fun applyMaterialKeySuggestion(
+    current: TextFieldValue,
+    ctx: ScriptAutocompleteContext,
+    key: String
+): TextFieldValue {
+    val text = current.text
+    val safeStart = ctx.tokenStart.coerceIn(0, text.length)
+    val safeEnd = ctx.tokenEnd.coerceIn(safeStart, text.length)
+    val after = text.substring(safeEnd)
+    val insertText = if (ctx.insideMakerBraces && !after.trimStart().startsWith("(")) {
+        "$key(25)"
+    } else {
+        key
+    }
+    val updatedText = text.substring(0, safeStart) + insertText + after
+    val newCursor = safeStart + insertText.length
+    return TextFieldValue(text = updatedText, selection = TextRange(newCursor))
+}
+
 

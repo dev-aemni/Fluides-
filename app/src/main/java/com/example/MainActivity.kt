@@ -184,6 +184,8 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
                     customFluidsCount = state.customFuelSpecs.count { it.isCustomized },
                     customPowdersCount = state.powderRecipes.count { it.isCustom },
                     savedScriptsCount = state.savedScripts.size,
+                    alkaliVaporSensitivityEnabled = state.alkaliVaporSensitivityEnabled,
+                    onToggleAlkaliVaporSensitivity = viewModel::toggleAlkaliVaporSensitivity,
                     onExportAppMetadata = ::launchExportFullMetadata,
                     onImportAppMetadata = { importBackupOrItemLauncher.launch(arrayOf("*/*")) },
                     onDismiss = { viewModel.setHomeSettingsDialogVisible(false) }

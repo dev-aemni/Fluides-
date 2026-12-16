@@ -324,7 +324,7 @@ enum class MaterialType(
         id = 10,
         displayName = "H₂O₂ Propellant",
         formula = "90% H₂O₂",
-        category = MaterialCategory.OXIDISERS,
+        category = MaterialCategory.CORROSIVE_LIQUIDS,
         phase = PhaseState.LIQUID,
         miscibility = MiscibilityGroup.AQUEOUS,
         density = 1.45f,
@@ -344,7 +344,7 @@ enum class MaterialType(
         isOxidizer = true,
         baseColor = 0xFF0D9488.toInt(),
         accentColor = 0xFF5EEAD4.toInt(),
-        description = "High-Test Peroxide monopropellant. Decomposes into hot steam on contact with Steel or heat."
+        description = "Reactive oxidising monopropellant. Decomposes into hot steam on Steel or heat (140°C+), and forms a foaming exothermic Reactive Oxidising Acid Bath with Sulfuric or Nitric Acid."
     ),
     NITROMETHANE(
         id = 11,
@@ -604,7 +604,7 @@ enum class MaterialType(
         isOxidizer = false,
         baseColor = 0xFF1E3A5F.toInt(),
         accentColor = 0xFF3B6998.toInt(),
-        description = "Insulated borosilicate containment wall. Resists nitric acid corrosion."
+        description = "Semi-transparent insulated borosilicate glass wall. Resists nitric, sulfuric, and mixed acid baths so reactions stay visible inside closed vessels."
     ),
     ICE(
         id = 21,
@@ -2034,7 +2034,7 @@ enum class MaterialType(
         isOxidizer = false,
         baseColor = 0xFFE2E8F0.toInt(),
         accentColor = 0xFF94A3B8.toInt(),
-        description = "Aerospace-grade thermal insulator tile (1% conductivity). Resists nitric acid and endures up to 2,500°C rocket exhaust & thermite heat."
+        description = "Translucent aerospace-grade thermal insulator tile (1% conductivity). Resists acids and endures up to 2,500°C rocket exhaust & thermite heat."
     ),
     COPPER_WALL(
         id = 76,

@@ -24,6 +24,12 @@ data class CustomFuelDraft(
     val spec: CustomFuelSpec = CustomFuelRegistry.getSpec(43) ?: CustomFuelRegistry.getAllSpecs().first()
 )
 
+enum class PowderDispenseMode(val label: String, val scriptKey: String) {
+    CRAFT("Blend & Craft", "craft"),
+    RAW("Raw Ratio Grains", "raw"),
+    POCKETED("Pocketed Layers", "pocketed")
+}
+
 data class PowderMixDraft(
     val selectedRecipeId: String = PowderRecipeRegistry.recipes.first().id,
     val isCustomMode: Boolean = false,
@@ -31,6 +37,7 @@ data class PowderMixDraft(
     val customColorArgb: Int? = null,
     val flameabilityHint: String? = null,
     val autoCraftOnMix: Boolean = true,
+    val dispenseMode: PowderDispenseMode = if (autoCraftOnMix) PowderDispenseMode.CRAFT else PowderDispenseMode.RAW,
     val ingredients: List<Pair<MaterialType, Int>> = defaultPowderIngredients()
 ) {
     companion object {
@@ -56,6 +63,7 @@ data class PowderMixDraft(
                 customColorArgb = recipe.customColorArgb,
                 flameabilityHint = recipe.flameabilityHint,
                 autoCraftOnMix = true,
+                dispenseMode = PowderDispenseMode.CRAFT,
                 ingredients = entries
             )
         }
@@ -316,7 +324,8 @@ object MixerDraftsStore {
         obj.put("customMixName", draft.customMixName)
         if (draft.customColorArgb != null) obj.put("customColorArgb", draft.customColorArgb)
         if (draft.flameabilityHint != null) obj.put("flameabilityHint", draft.flameabilityHint)
-        obj.put("autoCraftOnMix", draft.autoCraftOnMix)
+        obj.put("autoCraftOnMix", draft.dispenseMode == PowderDispenseMode.CRAFT)
+        obj.put("dispenseMode", draft.dispenseMode.name)
         val arr = JSONArray()
         draft.ingredients.forEach { (mat, grains) ->
             arr.put(JSONObject().apply {
@@ -340,6 +349,11 @@ object MixerDraftsStore {
             obj.optString("flameabilityHint", "").ifBlank { null }
         } else null
         val autoCraft = obj.optBoolean("autoCraftOnMix", true)
+        val mode = runCatching {
+            val rawMode = obj.optString("dispenseMode", "")
+            if (rawMode.isNotBlank()) PowderDispenseMode.valueOf(rawMode)
+            else if (autoCraft) PowderDispenseMode.CRAFT else PowderDispenseMode.RAW
+        }.getOrDefault(if (autoCraft) PowderDispenseMode.CRAFT else PowderDispenseMode.RAW)
         val arr = obj.optJSONArray("ingredients") ?: return null
         val ingredients = mutableListOf<Pair<MaterialType, Int>>()
         for (i in 0 until arr.length()) {
@@ -357,7 +371,8 @@ object MixerDraftsStore {
             customMixName = customName,
             customColorArgb = customColor,
             flameabilityHint = flameHint,
-            autoCraftOnMix = autoCraft,
+            autoCraftOnMix = mode == PowderDispenseMode.CRAFT,
+            dispenseMode = mode,
             ingredients = ingredients
         )
     } catch (_: Exception) {

@@ -2098,20 +2098,28 @@ class FluidEngineTest {
 
     @Test
     fun corrosiveLiquidsNaturalElementsAndFxParticlesBehaveCorrectly() {
-        // 1. Corrosive Liquids category houses Nitric, Sulfuric, Hydrochloric, and Citric Acids
+        // 1. Corrosive Liquids category houses H2O2 Propellant, Nitric, Sulfuric, Hydrochloric, and Citric Acids (5 items)
         val corrosiveMats = MaterialType.paletteMaterials.filter {
             it.category == com.example.simulation.MaterialCategory.CORROSIVE_LIQUIDS
         }
+        val oxidiserMats = MaterialType.paletteMaterials.filter {
+            it.category == com.example.simulation.MaterialCategory.OXIDISERS
+        }
         assertTrue(
-            "Corrosive Liquids category must contain Nitric, Sulfuric, Hydrochloric, and Citric Acids",
+            "Corrosive Liquids category must contain H2O2, Nitric, Sulfuric, Hydrochloric, and Citric Acids (count=${corrosiveMats.size})",
             corrosiveMats.containsAll(
                 listOf(
+                    MaterialType.PEROXIDE,
                     MaterialType.NITRIC_ACID,
                     MaterialType.SULFURIC_ACID,
                     MaterialType.HYDROCHLORIC_ACID,
                     MaterialType.CITRIC_ACID
                 )
-            ) && corrosiveMats.size == 4
+            ) && corrosiveMats.size == 5
+        )
+        assertTrue(
+            "Oxidisers category must have 5 items after moving H2O2 Propellant to Corrosive Liquids (count=${oxidiserMats.size})",
+            oxidiserMats.size == 5 && MaterialType.PEROXIDE !in oxidiserMats
         )
 
         // 2. Differentiated corrosion speeds: HCl dissolves Aluminum much faster than Citric Acid, while emitting fizz FX particles
@@ -2394,5 +2402,194 @@ class FluidEngineTest {
             CustomFuelRegistry.replaceAllSpecs(null, originalFuels)
             com.example.simulation.PowderRecipeRegistry.replaceAllCustomRecipes(null, originalPowders)
         }
+    }
+
+    @Test
+    fun glassAndCeramicRenderTranslucentlyOverAdjacentFluids() {
+        val emptyEngine = FluidEngine(width = 12, height = 12)
+        val lavaEngine = FluidEngine(width = 12, height = 12)
+        for (x in 4..7) {
+            emptyEngine.types[6 * 12 + x] = MaterialType.GLASS.id
+            lavaEngine.types[6 * 12 + x] = MaterialType.GLASS.id
+            lavaEngine.types[5 * 12 + x] = MaterialType.LAVA.id
+            lavaEngine.temps[5 * 12 + x] = 1250f
+        }
+        emptyEngine.renderPixels()
+        lavaEngine.renderPixels()
+
+        val sx = 5 * 2 + 1
+        val sy = 6 * 2 + 1
+        val glassOnEmpty = emptyEngine.pixelBuffer[sy * emptyEngine.renderWidth + sx]
+        val glassOverLava = lavaEngine.pixelBuffer[sy * lavaEngine.renderWidth + sx]
+        assertTrue(
+            "Translucent Lab Glass over Lava should show warm transmitted backdrop tint compared to empty air",
+            glassOverLava != glassOnEmpty && ((glassOverLava shr 16) and 0xFF) > ((glassOnEmpty shr 16) and 0xFF)
+        )
+
+        val ceramicEmpty = FluidEngine(width = 12, height = 12)
+        val ceramicWater = FluidEngine(width = 12, height = 12)
+        for (x in 4..7) {
+            ceramicEmpty.types[6 * 12 + x] = MaterialType.CERAMIC.id
+            ceramicWater.types[6 * 12 + x] = MaterialType.CERAMIC.id
+            ceramicWater.types[5 * 12 + x] = MaterialType.WATER.id
+        }
+        ceramicEmpty.renderPixels()
+        ceramicWater.renderPixels()
+        val cerOnEmpty = ceramicEmpty.pixelBuffer[sy * ceramicEmpty.renderWidth + sx]
+        val cerOverWater = ceramicWater.pixelBuffer[sy * ceramicWater.renderWidth + sx]
+        assertTrue(
+            "Translucent Thermal Ceramic over Water should reflect blue aquatic tint compared to empty air",
+            cerOverWater != cerOnEmpty && (cerOverWater and 0xFF) > (cerOnEmpty and 0xFF)
+        )
+    }
+
+    @Test
+    fun sulfuricAndPeroxideAcidBathHeatsAndCharsOrganicsInsideGlassVessel() {
+        val bathEngine = FluidEngine(width = 16, height = 16)
+        // Acid-safe Lab Glass basin
+        for (x in 3..12) bathEngine.types[12 * 16 + x] = MaterialType.GLASS.id
+        for (y in 8..12) {
+            bathEngine.types[y * 16 + 3] = MaterialType.GLASS.id
+            bathEngine.types[y * 16 + 12] = MaterialType.GLASS.id
+        }
+        // Sulfuric Acid + H2O2 Propellant + Wood Plank organic sample inside
+        for (x in 4..11) {
+            bathEngine.types[11 * 16 + x] = MaterialType.SULFURIC_ACID.id
+            bathEngine.temps[11 * 16 + x] = 22f
+            bathEngine.types[10 * 16 + x] = MaterialType.PEROXIDE.id
+            bathEngine.temps[10 * 16 + x] = 22f
+        }
+        for (x in 6..9) {
+            bathEngine.types[9 * 16 + x] = MaterialType.PLANK.id
+            bathEngine.temps[9 * 16 + x] = 22f
+        }
+
+        var maxTemp = 22f
+        repeat(80) {
+            bathEngine.step()
+            for (i in 0 until bathEngine.size) {
+                if (bathEngine.temps[i] > maxTemp) maxTemp = bathEngine.temps[i]
+            }
+        }
+        assertTrue(
+            "Sulfuric Acid + H2O2 Propellant bath must become strongly exothermic (maxTemp=${maxTemp}C)",
+            maxTemp >= 95f
+        )
+        assertTrue(
+            "Reactive acid bath must accelerate charring/consumption of Plank",
+            countMaterial(bathEngine, MaterialType.PLANK) < 4
+        )
+        assertTrue(
+            "Lab Glass vessel must remain 100% intact holding the acid + H2O2 bath",
+            countMaterial(bathEngine, MaterialType.GLASS) == 18
+        )
+    }
+
+    @Test
+    fun alkaliVaporSensitivityToggleGatesAmbientMistWithoutBlockingWaterBlast() {
+        val originalPref = com.example.simulation.BlockConfigRegistry.alkaliVaporSensitivityEnabled
+        try {
+            com.example.simulation.BlockConfigRegistry.updateAlkaliVaporSensitivity(null, false)
+            val shielded = FluidEngine(width = 16, height = 16)
+            for (x in 4..11) shielded.types[12 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+            shielded.types[11 * 16 + 8] = MaterialType.SOLID_SODIUM.id
+            shielded.temps[11 * 16 + 8] = 22f
+            shielded.types[10 * 16 + 8] = MaterialType.STEAM.id
+            shielded.flameStyle[10 * 16 + 8] = 9
+            shielded.temps[10 * 16 + 8] = 102f
+            shielded.life[10 * 16 + 8] = 10
+
+            repeat(10) { shielded.step() }
+            assertTrue(
+                "With alkaliVaporSensitivityEnabled=false, ambient vapor mist must not detonate Solid Sodium",
+                countMaterial(shielded, MaterialType.SOLID_SODIUM) == 1
+            )
+
+            // Direct liquid Water must still blast Solid Sodium immediately
+            shielded.types[10 * 16 + 8] = MaterialType.WATER.id
+            shielded.temps[10 * 16 + 8] = 22f
+            repeat(6) { shielded.step() }
+            assertTrue(
+                "Direct liquid Water must still blast Solid Sodium even when ambient vapor trigger is off",
+                countMaterial(shielded, MaterialType.SOLID_SODIUM) == 0
+            )
+        } finally {
+            com.example.simulation.BlockConfigRegistry.updateAlkaliVaporSensitivity(null, originalPref)
+        }
+    }
+
+    @Test
+    fun pocketedDropSequenceAndFluidesScriptV210FeaturesWork() {
+        val engine = FluidEngine(width = 16, height = 16)
+        val seq = engine.buildPocketedDropSequence(
+            listOf(
+                MaterialType.CHARCOAL_DUST to 90,
+                MaterialType.FLASH_POWDER to 18,
+                MaterialType.SMOKE_FLARE to 12
+            )
+        )
+        assertTrue("Pocketed drop sequence must contain exact 120 grains", seq.size == 120)
+        assertTrue(
+            "Pocketed sequence must cushion reactive grains with carrier at start and end",
+            seq.first() == MaterialType.CHARCOAL_DUST && seq.last() == MaterialType.CHARCOAL_DUST
+        )
+        // Verify minor powders are split across multiple non-contiguous pockets rather than one mega-clump
+        var maxFlashRun = 0
+        var curFlashRun = 0
+        for (m in seq) {
+            if (m == MaterialType.FLASH_POWDER) {
+                curFlashRun++
+                if (curFlashRun > maxFlashRun) maxFlashRun = curFlashRun
+            } else {
+                curFlashRun = 0
+            }
+        }
+        assertTrue("Flash powder must stay in small non-clumping pockets (maxRun=$maxFlashRun)", maxFlashRun in 2..6)
+
+        // Default '%' unit when omitted on @maker{}
+        val omittedUnitScript = """
+            @typ.Powder.
+            @name:(Pocket Smoke)
+            @mode:pocketed
+            @maker{charcoal_dust(75), smoke_flare(15), flash_powder(10)}
+            @.fluides
+        """.trimIndent()
+        val parsedPowder = com.example.simulation.FluidesScriptParser.parse(omittedUnitScript)
+        assertTrue(parsedPowder.isValid)
+        val powderBlk = parsedPowder.blocks.first()
+        assertTrue(powderBlk.unit == com.example.simulation.ScriptAmountUnit.PERCENT)
+        assertTrue(powderBlk.mode == "pocketed")
+
+        // Explicit 'l' liters unit on @maker{} and '@amount:45L' + h2o2 key
+        val literScript = """
+            @typ.FluidMix.
+            @name:(Acid Bath)
+            @amount:45L
+            @maker{sulfuric_acid(20), h2o2(25)}l
+            @.fluides
+        """.trimIndent()
+        val parsedMix = com.example.simulation.FluidesScriptParser.parse(literScript)
+        assertTrue(parsedMix.isValid)
+        val mixBlk = parsedMix.blocks.first()
+        assertTrue(mixBlk.unit == com.example.simulation.ScriptAmountUnit.LITERS)
+        assertTrue(mixBlk.amount == 45000)
+        assertTrue(mixBlk.ingredients[1].materialId == MaterialType.PEROXIDE.id)
+
+        // Material key autocomplete filtering & ranking
+        val peroxideHints = com.example.simulation.FluidesScriptParser.materialKeySuggestions(
+            query = "h2o",
+            kindFilter = com.example.simulation.ScriptBlockKind.FLUID_MIX
+        )
+        assertTrue("Autocomplete for 'h2o' must surface h2o2", peroxideHints.any { it.key == "h2o2" })
+        val powderHints = com.example.simulation.FluidesScriptParser.materialKeySuggestions(
+            query = "char",
+            kindFilter = com.example.simulation.ScriptBlockKind.POWDER
+        )
+        assertTrue("Powder autocomplete for 'char' must surface charcoal_dust", powderHints.any { it.key == "charcoal_dust" })
+
+        // Explicit Flameability YY -> C tier label
+        assertTrue(
+            com.example.simulation.FlameabilityMath.ignitionTierLabel(92).contains("Extreme Torch")
+        )
     }
 }

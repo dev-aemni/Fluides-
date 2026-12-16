@@ -21,11 +21,13 @@ object BlockConfigRegistry {
     private const val KEY_CONCRETE_ACCENT = "concrete_accent_color"
     private const val KEY_EXPLODER_POWER = "exploder_power"
     private const val KEY_EXPLODER_SENSITIVITY = "exploder_sensitivity"
+    private const val KEY_ALKALI_VAPOR_SENSITIVITY = "alkali_vapor_sensitivity"
 
     const val DEFAULT_CONCRETE_BASE: Int = 0xFF6B7280.toInt()
     const val DEFAULT_CONCRETE_ACCENT: Int = 0xFF9CA3AF.toInt()
     const val DEFAULT_EXPLODER_POWER: Int = 6
     const val DEFAULT_EXPLODER_SENSITIVITY: Int = 6
+    const val DEFAULT_ALKALI_VAPOR_SENSITIVITY: Boolean = true
 
     val concreteSwatches: List<ConcreteColorSwatch> = listOf(
         ConcreteColorSwatch("Default Gray", DEFAULT_CONCRETE_BASE, DEFAULT_CONCRETE_ACCENT),
@@ -54,6 +56,10 @@ object BlockConfigRegistry {
 
     @Volatile
     var exploderSensitivity: Int = DEFAULT_EXPLODER_SENSITIVITY
+        private set
+
+    @Volatile
+    var alkaliVaporSensitivityEnabled: Boolean = DEFAULT_ALKALI_VAPOR_SENSITIVITY
         private set
 
     @Volatile
@@ -100,11 +106,21 @@ object BlockConfigRegistry {
             ?.apply()
     }
 
+    fun updateAlkaliVaporSensitivity(context: Context?, enabled: Boolean) {
+        alkaliVaporSensitivityEnabled = enabled
+        configVersion++
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putBoolean(KEY_ALKALI_VAPOR_SENSITIVITY, enabled)
+            ?.apply()
+    }
+
     fun toJsonObject(): org.json.JSONObject = org.json.JSONObject().apply {
         put("concreteBaseColor", concreteBaseColor)
         put("concreteAccentColor", concreteAccentColor)
         put("exploderPower", exploderPower)
         put("exploderSensitivity", exploderSensitivity)
+        put("alkaliVaporSensitivityEnabled", alkaliVaporSensitivityEnabled)
     }
 
     fun restoreFromJsonObject(context: Context?, obj: org.json.JSONObject) {
@@ -112,8 +128,10 @@ object BlockConfigRegistry {
         val accent = obj.optInt("concreteAccentColor", deriveAccentColor(base))
         val power = obj.optInt("exploderPower", DEFAULT_EXPLODER_POWER).coerceIn(1, 10)
         val sensitivity = obj.optInt("exploderSensitivity", DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
+        val vaporSens = obj.optBoolean("alkaliVaporSensitivityEnabled", DEFAULT_ALKALI_VAPOR_SENSITIVITY)
         updateConcreteColor(context, base, accent)
         updateExploderConfig(context, power, sensitivity)
+        updateAlkaliVaporSensitivity(context, vaporSens)
     }
 
     fun loadFromPrefs(context: Context) {
@@ -123,6 +141,7 @@ object BlockConfigRegistry {
             concreteAccentColor = prefs.getInt(KEY_CONCRETE_ACCENT, DEFAULT_CONCRETE_ACCENT)
             exploderPower = prefs.getInt(KEY_EXPLODER_POWER, DEFAULT_EXPLODER_POWER).coerceIn(1, 10)
             exploderSensitivity = prefs.getInt(KEY_EXPLODER_SENSITIVITY, DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
+            alkaliVaporSensitivityEnabled = prefs.getBoolean(KEY_ALKALI_VAPOR_SENSITIVITY, DEFAULT_ALKALI_VAPOR_SENSITIVITY)
             configVersion++
         } catch (_: Exception) {
             // Keep defaults

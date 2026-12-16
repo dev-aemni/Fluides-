@@ -38,6 +38,7 @@ import com.example.simulation.MaterialType
 import com.example.simulation.MiscibilityGroup
 import com.example.simulation.MixerDraftsStore
 import com.example.simulation.PhaseState
+import com.example.simulation.PowderDispenseMode
 import com.example.simulation.PowderMixDraft
 import com.example.simulation.PowderRecipe
 import com.example.simulation.PowderRecipeRegistry
@@ -140,7 +141,9 @@ data class FluidesUiState(
     val customFuelsVersion: Int = 0,
     val showConcreteColorDialog: Boolean = false,
     val showExploderConfigDialog: Boolean = false,
-    val blockConfigsVersion: Int = 0
+    val blockConfigsVersion: Int = 0,
+    val liveFps: Int = 0,
+    val alkaliVaporSensitivityEnabled: Boolean = BlockConfigRegistry.alkaliVaporSensitivityEnabled
 )
 
 class FluidesViewModel(
@@ -217,7 +220,8 @@ class FluidesViewModel(
                 customFuelDraft = drafts.customFuelDraft,
                 powderMixDraft = drafts.powderMixDraft,
                 scriptDraftText = drafts.scriptDraftText,
-                savedScripts = drafts.savedScripts
+                savedScripts = drafts.savedScripts,
+                alkaliVaporSensitivityEnabled = BlockConfigRegistry.alkaliVaporSensitivityEnabled
             )
         }
         registerGravitySensor()
@@ -466,13 +470,16 @@ class FluidesViewModel(
 
     private fun startSimulationLoop() {
         viewModelScope.launch {
+            var fpsWindowStartNs = System.nanoTime()
+            var fpsFrameCounter = 0
+            var smoothedFps = 0
             while (isActive) {
                 val state = _uiState.value
                 if (state.isRunning && !state.showHomeMenu) {
                     val frameStartNs = System.nanoTime()
                     val speed = state.speedMultiplier
                     val steps = if (speed < 1.0f) 1 else speed.toInt().coerceIn(1, 4)
-                    val targetFrameMs = if (speed < 1.0f) 56L else 32L
+                    val targetFrameMs = if (speed < 1.0f) 24L else 8L
 
                     var drainedLiquidPx = 0
                     var drainedLiquidMatId: Byte? = null
@@ -568,6 +575,15 @@ class FluidesViewModel(
                         }
                     }
 
+                    fpsFrameCounter++
+                    val nowNs = System.nanoTime()
+                    val fpsElapsedNs = nowNs - fpsWindowStartNs
+                    if (fpsElapsedNs >= 300_000_000L) {
+                        smoothedFps = ((fpsFrameCounter * 1_000_000_000.0) / fpsElapsedNs).roundToInt().coerceIn(1, 120)
+                        fpsWindowStartNs = nowNs
+                        fpsFrameCounter = 0
+                    }
+
                     val nowMs = System.currentTimeMillis()
                     if (nowMs - lastHudSyncAtMs >= 160L || drainedLiquidPx > 0 || didPaintAny || state.probeSample != null) {
                         lastHudSyncAtMs = nowMs
@@ -576,12 +592,14 @@ class FluidesViewModel(
                             synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
                         }
                         val pourChanged = drainedLiquidPx > 0 && drainedLiquidMatId != null
+                        val fpsChanged = state.liveFps != smoothedFps
                         val statsChanged = state.activeParticles != stats.activeParticles ||
                             state.totalFluidMl != nextFluidMl ||
                             kotlin.math.abs(state.avgTempC - stats.avgTempC) >= 0.4f ||
                             kotlin.math.abs(state.maxTempC - stats.maxTempC) >= 0.5f ||
                             currentProbe != state.probeSample ||
-                            (didPaintAny && !state.hasUnsavedChanges)
+                            (didPaintAny && !state.hasUnsavedChanges) ||
+                            fpsChanged
                         if (pourChanged || statsChanged) {
                             _uiState.update { cur ->
                                 val basePx = if (sawNewLiquidStroke || cur.activePourMaterialId != drainedLiquidMatId) 0 else cur.activePourPx
@@ -598,6 +616,7 @@ class FluidesViewModel(
                                     activePourMl = pxToMilliliters(nextPourPx),
                                     activePourMaterialId = nextPourMatId,
                                     activePourMaterial = nextPourMatEnum,
+                                    liveFps = smoothedFps,
                                     hasUnsavedChanges = cur.hasUnsavedChanges || didPaintAny
                                 )
                             }
@@ -610,8 +629,14 @@ class FluidesViewModel(
                         }
                     }
                     val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
-                    delay((targetFrameMs - elapsedMs).coerceAtLeast(8L))
+                    delay((targetFrameMs - elapsedMs).coerceAtLeast(1L))
                 } else {
+                    if (state.liveFps != 0) {
+                        _uiState.update { it.copy(liveFps = 0) }
+                    }
+                    fpsWindowStartNs = System.nanoTime()
+                    fpsFrameCounter = 0
+                    smoothedFps = 0
                     delay(50L)
                 }
             }
@@ -869,7 +894,13 @@ class FluidesViewModel(
     }
 
     fun togglePlayPause() {
-        _uiState.update { it.copy(isRunning = !it.isRunning) }
+        _uiState.update { cur ->
+            val nextRunning = !cur.isRunning
+            cur.copy(
+                isRunning = nextRunning,
+                liveFps = if (nextRunning) cur.liveFps else 0
+            )
+        }
         scheduleLiveSessionSave()
     }
 
@@ -922,6 +953,22 @@ class FluidesViewModel(
             )
         }
         scheduleLiveSessionSave()
+    }
+
+    fun toggleAlkaliVaporSensitivity() {
+        val next = !BlockConfigRegistry.alkaliVaporSensitivityEnabled
+        BlockConfigRegistry.updateAlkaliVaporSensitivity(getApplication(), next)
+        _uiState.update {
+            it.copy(
+                alkaliVaporSensitivityEnabled = next,
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                statusBanner = if (next) {
+                    "Alkali Vapor Trigger ON — ambient water mist can set off Na/K"
+                } else {
+                    "Alkali Vapor Trigger OFF — only direct liquid water or hot boiling steam sets off Na/K"
+                }
+            )
+        }
     }
 
     fun setGravityScale(scale: Float) {
@@ -1274,8 +1321,15 @@ class FluidesViewModel(
                             flameabilityHint = flameHint
                         )
                     }
+                    val dispenseMode = when {
+                        block.mode.equals("pocketed", ignoreCase = true) ||
+                            block.mode.equals("layered", ignoreCase = true) -> PowderDispenseMode.POCKETED
+                        block.craftOnMix == false || block.mode.equals("raw", ignoreCase = true) -> PowderDispenseMode.RAW
+                        else -> PowderDispenseMode.CRAFT
+                    }
                     val draft = PowderMixDraft.fromRecipe(recipe).copy(
-                        autoCraftOnMix = block.craftOnMix ?: (block.mode != "raw")
+                        autoCraftOnMix = dispenseMode == PowderDispenseMode.CRAFT,
+                        dispenseMode = dispenseMode
                     )
                     updatePowderMixDraft(draft)
                     if (block.spawnNow != false) {
@@ -1283,6 +1337,7 @@ class FluidesViewModel(
                             mixName = recipe.name,
                             entries = entries,
                             autoCraftOnMix = draft.autoCraftOnMix,
+                            dispenseMode = dispenseMode,
                             centerXOverride = block.posX,
                             startYOverride = block.posY
                         )
@@ -1295,6 +1350,7 @@ class FluidesViewModel(
                         val matId = entry.materialId
                         if (MaterialCatalog.phase(matId) != PhaseState.LIQUID) return@mapNotNull null
                         val ml = when (block.unit) {
+                            ScriptAmountUnit.LITERS -> (entry.quantity * 1000).coerceIn(250, 60000)
                             ScriptAmountUnit.MILLILITERS -> entry.quantity.coerceIn(250, 60000)
                             ScriptAmountUnit.GRAMS -> (entry.quantity * 100).coerceIn(250, 60000)
                             ScriptAmountUnit.PERCENT -> {
@@ -1857,6 +1913,7 @@ class FluidesViewModel(
                             savedScripts = restoredDrafts.savedScripts,
                             customFuelsVersion = it.customFuelsVersion + 1,
                             blockConfigsVersion = it.blockConfigsVersion + 1,
+                            alkaliVaporSensitivityEnabled = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
                             statusBanner = "Restored backup: ${restoredPages.size} projects, ${backup.customFuels.count { f -> f.isCustomized }} fluids, ${backup.customPowders.size} mixes"
                         )
                     }
@@ -2038,7 +2095,8 @@ class FluidesViewModel(
         startAutoPowderMix(
             mixName = recipe.name,
             entries = exactEntries,
-            autoCraftOnMix = autoCraftOnMix
+            autoCraftOnMix = autoCraftOnMix,
+            dispenseMode = if (autoCraftOnMix) PowderDispenseMode.CRAFT else PowderDispenseMode.RAW
         )
     }
 
@@ -2046,37 +2104,56 @@ class FluidesViewModel(
         mixName: String,
         entries: List<Pair<MaterialType, Int>>,
         autoCraftOnMix: Boolean,
+        dispenseMode: PowderDispenseMode = if (autoCraftOnMix) PowderDispenseMode.CRAFT else PowderDispenseMode.RAW,
         centerXOverride: Int? = null,
         startYOverride: Int? = null
     ) {
         val validEntries = entries.filter { it.first.phase == PhaseState.POWDER && it.second > 0 }
         if (validEntries.isEmpty()) return
         val countTotal = validEntries.sumOf { it.second }.coerceIn(1, 1500)
+        val effectiveCraft = dispenseMode == PowderDispenseMode.CRAFT
 
         autoPourJob?.cancel()
 
-        // Weighted Bresenham-like interleaving using exact per-powder grain counts so every scoop is uniformly mixed!
         val dropQueue = ArrayDeque<MaterialType>(countTotal)
-        val remaining = validEntries.map { it.second }.toIntArray()
-        val accum = DoubleArray(validEntries.size)
-        var totalLeft = remaining.sum()
-        while (totalLeft > 0) {
-            var bestIdx = -1
-            var bestScore = -1.0
-            for (i in validEntries.indices) {
-                if (remaining[i] > 0) {
-                    accum[i] += validEntries[i].second.toDouble()
-                    if (accum[i] > bestScore) {
-                        bestScore = accum[i]
-                        bestIdx = i
+        val carrierMat = validEntries.maxWithOrNull(
+            compareBy<Pair<MaterialType, Int>>(
+                { it.second },
+                {
+                    val m = it.first
+                    if (m == MaterialType.CHARCOAL_DUST || m == MaterialType.SMOKE_FLARE ||
+                        m == MaterialType.WOOD_DUST || m == MaterialType.COAL_DUST ||
+                        m == MaterialType.SAND || m == MaterialType.SOIL
+                    ) 1 else 0
+                }
+            )
+        )!!.first
+
+        if (dispenseMode == PowderDispenseMode.POCKETED) {
+            engine.buildPocketedDropSequence(validEntries).forEach { dropQueue.addLast(it) }
+        } else {
+            // Weighted Bresenham-like interleaving using exact per-powder grain counts so every scoop is uniformly mixed!
+            val remaining = validEntries.map { it.second }.toIntArray()
+            val accum = DoubleArray(validEntries.size)
+            var totalLeft = remaining.sum()
+            while (totalLeft > 0) {
+                var bestIdx = -1
+                var bestScore = -1.0
+                for (i in validEntries.indices) {
+                    if (remaining[i] > 0) {
+                        accum[i] += validEntries[i].second.toDouble()
+                        if (accum[i] > bestScore) {
+                            bestScore = accum[i]
+                            bestIdx = i
+                        }
                     }
                 }
+                if (bestIdx < 0) break
+                dropQueue.addLast(validEntries[bestIdx].first)
+                remaining[bestIdx]--
+                accum[bestIdx] -= countTotal.toDouble()
+                totalLeft--
             }
-            if (bestIdx < 0) break
-            dropQueue.addLast(validEntries[bestIdx].first)
-            remaining[bestIdx]--
-            accum[bestIdx] -= countTotal.toDouble()
-            totalLeft--
         }
 
         _uiState.update {
@@ -2084,12 +2161,19 @@ class FluidesViewModel(
                 showAutoPowderMixSheet = false,
                 isAutoPouring = true,
                 isRunning = true,
-                autoPourStatusText = "Mixing $mixName • $countTotal grains"
+                autoPourStatusText = if (dispenseMode == PowderDispenseMode.POCKETED) {
+                    "Layering pockets $mixName • $countTotal grains"
+                } else {
+                    "Mixing $mixName • $countTotal grains"
+                }
             )
         }
 
         autoPourJob = viewModelScope.launch {
             var sweepTick = 0
+            var pocketSeed = 0
+            var pocketOffsetX = 0
+            var inPocketCluster = false
             val centerX = (centerXOverride ?: (engine.width / 2)).coerceIn(8, engine.width - 9)
             val baseY = (startYOverride ?: 4).coerceIn(2, engine.height - 12)
             while (isActive && dropQueue.isNotEmpty()) {
@@ -2100,16 +2184,32 @@ class FluidesViewModel(
                     while (placed < batchSize && dropQueue.isNotEmpty() && attempts < batchSize * 3) {
                         attempts++
                         val mat = dropQueue.first()
-                        val offsetX = ((attempts * 5 + sweepTick * 3) % 15) - 7
-                        val offsetY = baseY + (attempts % 4)
-                        val swirlVx = (offsetX * -0.045f) + if ((sweepTick and 1) == 0) 0.10f else -0.10f
+                        val isPocketMinor = dispenseMode == PowderDispenseMode.POCKETED && mat != carrierMat
+                        val offsetX: Int
+                        val offsetY: Int
+                        val swirlVx: Float
+                        if (isPocketMinor) {
+                            if (!inPocketCluster) {
+                                pocketSeed++
+                                pocketOffsetX = ((pocketSeed * 5) % 15) - 7
+                                inPocketCluster = true
+                            }
+                            offsetX = pocketOffsetX + (attempts and 1)
+                            offsetY = baseY + ((attempts shr 1) and 1)
+                            swirlVx = 0f
+                        } else {
+                            inPocketCluster = false
+                            offsetX = ((attempts * 5 + sweepTick * 3) % 15) - 7
+                            offsetY = baseY + (attempts % 4)
+                            swirlVx = (offsetX * -0.045f) + if ((sweepTick and 1) == 0) 0.10f else -0.10f
+                        }
                         if (engine.spawnDropCell(
                                 x = centerX + offsetX,
                                 y = offsetY,
                                 materialId = mat.id,
                                 initVx = swirlVx,
                                 initVy = 0.78f,
-                                preventAutoCraft = !autoCraftOnMix
+                                preventAutoCraft = !effectiveCraft
                             )
                         ) {
                             dropQueue.removeFirst()
@@ -2122,6 +2222,8 @@ class FluidesViewModel(
                     it.copy(
                         autoPourStatusText = if (dropQueue.isEmpty()) {
                             "Settling $mixName..."
+                        } else if (dispenseMode == PowderDispenseMode.POCKETED) {
+                            "Pocket layering $mixName • ${dropQueue.size} grains left"
                         } else {
                             "Blending $mixName • ${dropQueue.size} grains left"
                         },
@@ -2135,10 +2237,10 @@ class FluidesViewModel(
                     isAutoPouring = false,
                     autoPourStatusText = null,
                     hasUnsavedChanges = true,
-                    statusBanner = if (autoCraftOnMix) {
-                        "Auto-mixed & crafted $mixName ($countTotal grains)"
-                    } else {
-                        "Dispensed exact powder mix $mixName ($countTotal grains)"
+                    statusBanner = when (dispenseMode) {
+                        PowderDispenseMode.CRAFT -> "Auto-mixed & crafted $mixName ($countTotal grains)"
+                        PowderDispenseMode.RAW -> "Dispensed exact powder mix $mixName ($countTotal grains)"
+                        PowderDispenseMode.POCKETED -> "Layered pocketed $mixName ($countTotal grains)"
                     }
                 )
             }

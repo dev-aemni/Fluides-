@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +58,7 @@ import com.example.data.SimulationPageEntity
 import com.example.simulation.AppReleaseInfo
 import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.CustomFuelRegistry
+import com.example.simulation.FlameabilityMath
 import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
 import kotlin.math.roundToInt
@@ -503,6 +506,10 @@ fun MaterialSpecsDialog(
                     val xx = MaterialCatalog.flameabilityBurnXX(materialId)
                     val yy = MaterialCatalog.flameabilityHeatYY(materialId)
                     SpecRow("Flameability", "$code (Burn $xx / Heat $yy)")
+                    if (yy != null) {
+                        val yyFlash = flashPt?.roundToInt() ?: FlameabilityMath.flashPointForYY(yy).roundToInt()
+                        SpecRow("YY Ignition Tier", "$yy -> $yyFlash °C (${FlameabilityMath.ignitionTierLabel(yy)})")
+                    }
                 }
                 if (materialId == MaterialType.EXPLODER.id) {
                     SpecRow("Explosiveness", "${BlockConfigRegistry.exploderPower} / 10 (${BlockConfigRegistry.exploderRadiusCells()} cells)")
@@ -585,6 +592,8 @@ fun MainMenuSettingsDialog(
     customFluidsCount: Int,
     customPowdersCount: Int,
     savedScriptsCount: Int,
+    alkaliVaporSensitivityEnabled: Boolean = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
+    onToggleAlkaliVaporSensitivity: () -> Unit = {},
     onExportAppMetadata: () -> Unit,
     onImportAppMetadata: () -> Unit,
     onDismiss: () -> Unit
@@ -626,6 +635,37 @@ fun MainMenuSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onToggleAlkaliVaporSensitivity() }
+                        .padding(vertical = 4.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Alkali Vapor Trigger (Na/K)",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = if (alkaliVaporSensitivityEnabled) {
+                                "ON — cool ambient water mist also detonates Solid Sodium & Potassium."
+                            } else {
+                                "OFF — requires direct liquid water, acids, or hot boiling steam."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = alkaliVaporSensitivityEnabled,
+                        onCheckedChange = { onToggleAlkaliVaporSensitivity() },
+                        modifier = Modifier.testTag("settings_alkali_vapor_switch")
+                    )
                 }
 
                 Text(
