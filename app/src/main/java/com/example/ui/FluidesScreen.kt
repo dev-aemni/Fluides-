@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
@@ -65,6 +67,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -90,6 +93,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,6 +124,7 @@ import com.example.ui.components.SaveAsDialog
 import com.example.ui.components.SimulationCanvas
 import com.example.ui.components.TapFaucetIcon
 import com.example.ui.components.formatFluidVolume
+import com.example.ui.theme.WorkflowMenuPalette
 import kotlin.math.roundToInt
 
 import com.example.simulation.PowderRecipe
@@ -132,7 +138,8 @@ fun FluidesScreen(
     onExportActiveFluds: () -> Unit = {},
     onExportCustomFluid: (CustomFuelSpec) -> Unit = {},
     onExportCustomPowder: (PowderRecipe) -> Unit = {},
-    onImportCustomItem: () -> Unit = {}
+    onImportCustomItem: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
@@ -156,6 +163,7 @@ fun FluidesScreen(
         state.showCustomFuelSheet ||
         state.showScriptSheet ||
         state.showHelpSheet ||
+        state.showHomeSettingsDialog ||
         state.showConcreteColorDialog ||
         state.showExploderConfigDialog ||
         showSpeedMenu ||
@@ -408,140 +416,162 @@ fun FluidesScreen(
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
                             if (!state.isRunning) {
-                                DropdownMenuItem(
-                                    text = { Text("Step 1 Frame") },
-                                    leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
+                                WorkflowColoredMenuItem(
+                                    label = "Step 1 Frame",
+                                    icon = Icons.Rounded.SkipNext,
+                                    tintColor = WorkflowMenuPalette.StepFrame,
                                     onClick = {
                                         viewModel.stepOnce()
                                         showOverflowMenu = false
                                     }
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Auto-Pour Fluids (mL)") },
-                                leadingIcon = { Icon(Icons.Rounded.Science, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Auto-Pour Fluids (mL)",
+                                icon = Icons.Rounded.Science,
+                                tintColor = WorkflowMenuPalette.AutoPour,
                                 onClick = {
                                     viewModel.setAutoPourSheetVisible(true)
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Auto Powder Mix (Recipes)") },
-                                leadingIcon = { Icon(Icons.Rounded.Grain, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Auto Powder Mix (Recipes)",
+                                icon = Icons.Rounded.Grain,
+                                tintColor = WorkflowMenuPalette.PowderMix,
                                 onClick = {
                                     viewModel.setAutoPowderMixSheetVisible(true)
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Custom Fluid Designer") },
-                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Custom Fluid Designer",
+                                icon = Icons.Rounded.Tune,
+                                tintColor = WorkflowMenuPalette.CustomFluid,
                                 onClick = {
                                     viewModel.setCustomFuelSheetVisible(true)
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Fluides Script (Code Editor)") },
-                                leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Fluides Script (Code Editor)",
+                                icon = Icons.Rounded.Code,
+                                tintColor = WorkflowMenuPalette.ScriptEditor,
                                 onClick = {
                                     viewModel.setScriptSheetVisible(true)
                                     showOverflowMenu = false
                                 },
                                 modifier = Modifier.testTag("menu_fluides_script")
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (state.thermalVision) "IR Thermal: ON" else "IR Thermal: OFF") },
-                                leadingIcon = { Icon(Icons.Rounded.Thermostat, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = if (state.thermalVision) "IR Thermal: ON" else "IR Thermal: OFF",
+                                icon = Icons.Rounded.Thermostat,
+                                tintColor = WorkflowMenuPalette.ThermalVision,
                                 onClick = {
                                     viewModel.toggleThermalVision()
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text(if (state.tiltGravityEnabled) "Phone Tilt Gravity: ON" else "Phone Tilt Gravity: OFF") },
-                                leadingIcon = { Icon(Icons.Rounded.ScreenRotation, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = if (state.tiltGravityEnabled) "Phone Tilt Gravity: ON" else "Phone Tilt Gravity: OFF",
+                                icon = Icons.Rounded.ScreenRotation,
+                                tintColor = WorkflowMenuPalette.TiltGravity,
                                 onClick = {
                                     viewModel.toggleTiltGravity()
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (state.alkaliVaporSensitivityEnabled) {
-                                            "Alkali Vapor Trigger: ON"
-                                        } else {
-                                            "Alkali Vapor Trigger: OFF"
-                                        }
-                                    )
+                            WorkflowColoredMenuItem(
+                                label = if (state.alkaliVaporSensitivityEnabled) {
+                                    "Alkali Vapor Trigger: ON"
+                                } else {
+                                    "Alkali Vapor Trigger: OFF"
                                 },
-                                leadingIcon = { Icon(Icons.Rounded.WaterDrop, contentDescription = null) },
+                                icon = Icons.Rounded.WaterDrop,
+                                tintColor = WorkflowMenuPalette.AlkaliTrigger,
                                 onClick = {
                                     viewModel.toggleAlkaliVaporSensitivity()
                                     showOverflowMenu = false
                                 },
                                 modifier = Modifier.testTag("menu_alkali_vapor_toggle")
                             )
-                            DropdownMenuItem(
-                                text = { Text("Save (Overwrite)") },
-                                leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Save (Overwrite)",
+                                icon = Icons.Outlined.Save,
+                                tintColor = WorkflowMenuPalette.SaveOverwrite,
                                 onClick = {
                                     viewModel.saveActivePage(showToast = true)
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Save As New Blueprint...") },
-                                leadingIcon = { Icon(Icons.Outlined.SaveAs, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Save As New Blueprint...",
+                                icon = Icons.Outlined.SaveAs,
+                                tintColor = WorkflowMenuPalette.SaveAsNew,
                                 onClick = {
                                     viewModel.setSaveAsDialogVisible(true)
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Rename / Edit Page") },
-                                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Rename / Edit Page",
+                                icon = Icons.Outlined.Edit,
+                                tintColor = WorkflowMenuPalette.EditPage,
                                 onClick = {
                                     state.activePage?.let { viewModel.startEditingPage(it) }
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Pages Manager") },
-                                leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Pages Manager",
+                                icon = Icons.Outlined.FolderOpen,
+                                tintColor = WorkflowMenuPalette.PagesManager,
                                 onClick = {
                                     viewModel.setPagesSheetVisible(true)
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Export .fluds") },
-                                leadingIcon = { Icon(Icons.Rounded.FileDownload, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Export .fluds",
+                                icon = Icons.Rounded.FileDownload,
+                                tintColor = WorkflowMenuPalette.ExportFluds,
                                 onClick = {
                                     onExportActiveFluds()
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Help Guide") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Settings • Canvas ${state.canvasSizeScale}/5",
+                                icon = Icons.Rounded.Settings,
+                                tintColor = WorkflowMenuPalette.SettingsCanvas,
+                                onClick = {
+                                    onOpenSettings()
+                                    showOverflowMenu = false
+                                },
+                                modifier = Modifier.testTag("menu_settings_canvas_size")
+                            )
+                            WorkflowColoredMenuItem(
+                                label = "Help Guide",
+                                icon = Icons.AutoMirrored.Rounded.HelpOutline,
+                                tintColor = WorkflowMenuPalette.HelpGuide,
                                 onClick = {
                                     onOpenHelp()
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Copy Help Context") },
-                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Copy Help Context",
+                                icon = Icons.Rounded.ContentCopy,
+                                tintColor = WorkflowMenuPalette.CopyContext,
                                 onClick = {
                                     onCopyHelpContext()
                                     showOverflowMenu = false
                                 }
                             )
-                            DropdownMenuItem(
-                                text = { Text("Main Menu") },
-                                leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                            WorkflowColoredMenuItem(
+                                label = "Main Menu",
+                                icon = Icons.Rounded.Home,
+                                tintColor = WorkflowMenuPalette.MainMenu,
                                 onClick = {
                                     viewModel.returnToHomeMenu()
                                     showOverflowMenu = false
@@ -593,6 +623,8 @@ fun FluidesScreen(
                             onDismissProbe = viewModel::dismissProbe,
                             autoPourStatusText = state.autoPourStatusText,
                             onStopAutoPour = viewModel::stopAutoPourMix,
+                            gridWidth = state.canvasGridWidth,
+                            gridHeight = state.canvasGridHeight,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -667,6 +699,8 @@ fun FluidesScreen(
                             onDismissProbe = viewModel::dismissProbe,
                             autoPourStatusText = state.autoPourStatusText,
                             onStopAutoPour = viewModel::stopAutoPourMix,
+                            gridWidth = state.canvasGridWidth,
+                            gridHeight = state.canvasGridHeight,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1491,4 +1525,37 @@ private fun NativeToolPanel(
             }
         }
     }
+}
+
+@Composable
+private fun WorkflowColoredMenuItem(
+    label: String,
+    icon: ImageVector,
+    tintColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = isSystemInDarkTheme()
+    val bgTint = tintColor.copy(alpha = if (isDark) 0.17f else 0.34f)
+    val borderTint = tintColor.copy(alpha = if (isDark) 0.30f else 0.48f)
+    val iconColor = if (isDark) tintColor else lerp(tintColor, Color.Black, 0.42f)
+    val labelColor = if (isDark) {
+        lerp(MaterialTheme.colorScheme.onSurface, tintColor, 0.24f)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = onClick,
+        colors = MenuDefaults.itemColors(
+            textColor = labelColor,
+            leadingIconColor = iconColor
+        ),
+        modifier = modifier
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(bgTint)
+            .border(1.dp, borderTint, MaterialTheme.shapes.small)
+    )
 }

@@ -27,6 +27,8 @@ import com.example.simulation.AutoPourDraft
 import com.example.simulation.AutoPourDraftEntry
 import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.BrushSizeScale
+import com.example.simulation.CanvasScaleSpec
+import com.example.simulation.CanvasSizeScale
 import com.example.simulation.CustomFuelDraft
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
@@ -145,7 +147,10 @@ data class FluidesUiState(
     val showExploderConfigDialog: Boolean = false,
     val blockConfigsVersion: Int = 0,
     val liveFps: Int = 0,
-    val alkaliVaporSensitivityEnabled: Boolean = BlockConfigRegistry.alkaliVaporSensitivityEnabled
+    val alkaliVaporSensitivityEnabled: Boolean = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
+    val canvasSizeScale: Int = BlockConfigRegistry.canvasSizeScale,
+    val canvasGridWidth: Int = BlockConfigRegistry.canvasWidth(),
+    val canvasGridHeight: Int = BlockConfigRegistry.canvasHeight()
 )
 
 class FluidesViewModel(
@@ -159,22 +164,41 @@ class FluidesViewModel(
     private val sensorManager = application.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-    val engine = FluidEngine()
-    private val renderBitmaps = Array(2) {
+    private val initialScaleSpec: CanvasScaleSpec = run {
+        CustomFuelRegistry.loadFromPrefs(application)
+        BlockConfigRegistry.loadFromPrefs(application)
+        PowderRecipeRegistry.loadFromPrefs(application)
+        BlockConfigRegistry.canvasScaleSpec()
+    }
+
+    @Volatile
+    var engine = FluidEngine(width = initialScaleSpec.width, height = initialScaleSpec.height)
+        private set
+
+    private class FrameBitmapRef(
+        val bitmap: Bitmap,
+        val imageBitmap: ImageBitmap
+    )
+
+    @Volatile
+    private var renderBitmaps = Array(2) {
         Bitmap.createBitmap(
             engine.renderWidth,
             engine.renderHeight,
             Bitmap.Config.ARGB_8888
         )
     }
-    private val renderImageBitmaps = Array(2) { renderBitmaps[it].asImageBitmap() }
+    @Volatile
+    private var renderImageBitmaps = Array(2) { renderBitmaps[it].asImageBitmap() }
     @Volatile
     private var frontBitmapIdx = 0
+    @Volatile
+    private var frontFrame = FrameBitmapRef(renderBitmaps[0], renderImageBitmaps[0])
 
     val renderBitmap: Bitmap
-        get() = renderBitmaps[frontBitmapIdx]
+        get() = frontFrame.bitmap
 
-    fun currentRenderImageBitmap(): ImageBitmap = renderImageBitmaps[frontBitmapIdx]
+    fun currentRenderImageBitmap(): ImageBitmap = frontFrame.imageBitmap
 
     private fun publishEnginePixelsLocked() {
         val backIdx = 1 - frontBitmapIdx
@@ -188,6 +212,22 @@ class FluidesViewModel(
             engine.renderHeight
         )
         frontBitmapIdx = backIdx
+        frontFrame = FrameBitmapRef(renderBitmaps[backIdx], renderImageBitmaps[backIdx])
+    }
+
+    private fun reallocateRenderBuffersLocked(targetEngine: FluidEngine) {
+        val nextBitmaps = Array(2) {
+            Bitmap.createBitmap(
+                targetEngine.renderWidth,
+                targetEngine.renderHeight,
+                Bitmap.Config.ARGB_8888
+            )
+        }
+        val nextImages = Array(2) { nextBitmaps[it].asImageBitmap() }
+        renderBitmaps = nextBitmaps
+        renderImageBitmaps = nextImages
+        frontBitmapIdx = 0
+        frontFrame = FrameBitmapRef(nextBitmaps[0], nextImages[0])
     }
 
     private val engineLock = Any()
@@ -227,9 +267,6 @@ class FluidesViewModel(
     }
 
     init {
-        CustomFuelRegistry.loadFromPrefs(application)
-        BlockConfigRegistry.loadFromPrefs(application)
-        PowderRecipeRegistry.loadFromPrefs(application)
         val drafts = MixerDraftsStore.loadAll(application)
         val appPrefs = application.getSharedPreferences("fluides_app_prefs", Context.MODE_PRIVATE)
         val initialShowHome = if (sessionFile.exists()) {
@@ -247,7 +284,10 @@ class FluidesViewModel(
                 powderMixDraft = drafts.powderMixDraft,
                 scriptDraftText = drafts.scriptDraftText,
                 savedScripts = drafts.savedScripts,
-                alkaliVaporSensitivityEnabled = BlockConfigRegistry.alkaliVaporSensitivityEnabled
+                alkaliVaporSensitivityEnabled = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
+                canvasSizeScale = BlockConfigRegistry.canvasSizeScale,
+                canvasGridWidth = engine.width,
+                canvasGridHeight = engine.height
             )
         }
         registerGravitySensor()
@@ -458,7 +498,13 @@ class FluidesViewModel(
         val restoredBrushLevel = BrushSizeScale.clampLevel(saved.brushLevel)
         val restoredBrushRadiusCells = BrushSizeScale.radiusCellsForLevel(restoredBrushLevel)
         val restoredProbe = if (restoredTool == ToolMode.PROBE && saved.probeGridX >= 0 && saved.probeGridY >= 0) {
-            synchronized(engineLock) { engine.sampleAt(saved.probeGridX, saved.probeGridY) }
+            synchronized(engineLock) {
+                val srcW = saved.engineState.width.coerceAtLeast(1)
+                val srcH = saved.engineState.height.coerceAtLeast(1)
+                val px = ((saved.probeGridX * engine.width) / srcW).coerceIn(0, engine.width - 1)
+                val py = ((saved.probeGridY * engine.height) / srcH).coerceIn(0, engine.height - 1)
+                engine.sampleAt(px, py)
+            }
         } else {
             null
         }
@@ -698,6 +744,8 @@ class FluidesViewModel(
         return page.copy(
             ambientTempC = snap.ambientTempC,
             gravityScale = snap.gravityScale,
+            gridWidth = snap.width,
+            gridHeight = snap.height,
             compressedGridBase64 = snap.encoded,
             particleCount = snap.particleCount,
             updatedAt = System.currentTimeMillis()
@@ -1006,6 +1054,65 @@ class FluidesViewModel(
                 }
             )
         }
+    }
+
+    fun setCanvasSizeScale(scale: Int) {
+        val app = getApplication<Application>()
+        val clamped = CanvasSizeScale.clampScale(scale)
+        BlockConfigRegistry.updateCanvasSizeScale(app, clamped)
+        val spec = CanvasSizeScale.specFor(clamped)
+        synchronized(strokeQueueLock) {
+            pendingStrokes.clear()
+        }
+        var updatedProbe: ProbeSample?
+        val stats: EngineStatsSnapshot
+        synchronized(engineLock) {
+            if (engine.width != spec.width || engine.height != spec.height) {
+                val prevState = engine.captureFullState()
+                val nextEngine = FluidEngine(width = spec.width, height = spec.height)
+                nextEngine.restoreFullState(prevState)
+                engine = nextEngine
+                reallocateRenderBuffersLocked(nextEngine)
+                nextEngine.markAllRowsDirty()
+                nextEngine.renderPixels()
+                publishEnginePixelsLocked()
+                val oldProbe = _uiState.value.probeSample
+                updatedProbe = if (oldProbe != null) {
+                    val px = ((oldProbe.gridX * nextEngine.width) / prevState.width.coerceAtLeast(1))
+                        .coerceIn(0, nextEngine.width - 1)
+                    val py = ((oldProbe.gridY * nextEngine.height) / prevState.height.coerceAtLeast(1))
+                        .coerceIn(0, nextEngine.height - 1)
+                    nextEngine.sampleAt(px, py)
+                } else {
+                    null
+                }
+            } else {
+                updatedProbe = _uiState.value.probeSample
+            }
+            stats = EngineStatsSnapshot(
+                activeParticles = engine.activeParticleCount,
+                liquidParticles = engine.liquidParticleCount,
+                avgTempC = engine.averageTempC,
+                maxTempC = engine.maxTempC
+            )
+        }
+        renderFrameTick.longValue = renderFrameTick.longValue + 1L
+        _uiState.update {
+            it.copy(
+                canvasSizeScale = clamped,
+                canvasGridWidth = spec.width,
+                canvasGridHeight = spec.height,
+                activeParticles = stats.activeParticles,
+                totalFluidMl = pxToMilliliters(stats.liquidParticles),
+                avgTempC = stats.avgTempC,
+                maxTempC = stats.maxTempC,
+                probeSample = updatedProbe,
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                frameTick = it.frameTick + 1L,
+                statusBanner = "Canvas Size ${spec.scale}/5 (${spec.width}×${spec.height} • ${spec.label})"
+            )
+        }
+        scheduleLiveSessionSave()
     }
 
     fun setGravityScale(scale: Float) {
@@ -1558,8 +1665,9 @@ class FluidesViewModel(
                         )
                     }
                     if (block.spawnNow == true || block.posX != null || block.amount != null) {
-                        val sx = block.posX ?: (engine.width / 2)
-                        val sy = block.posY ?: 28
+                        val defaultSpawnY = (engine.height * 0.11f).roundToInt().coerceIn(2, engine.height - 1)
+                        val sx = (block.posX ?: (engine.width / 2)).coerceIn(0, engine.width - 1)
+                        val sy = (block.posY ?: defaultSpawnY).coerceIn(0, engine.height - 1)
                         val rad = (block.radius ?: 5).toFloat().coerceIn(1f, 16f)
                         synchronized(engineLock) {
                             engine.paintDisc(sx, sy, rad, savedSpec.slotId)
@@ -1574,8 +1682,9 @@ class FluidesViewModel(
                         ?: _uiState.value.lastDispensableMaterialId
                     val phase = MaterialCatalog.phase(dispenseId)
                     if (phase == PhaseState.LIQUID || phase == PhaseState.POWDER) {
-                        val tx = block.posX ?: (engine.width / 2)
-                        val ty = block.posY ?: 28
+                        val defaultTapY = (engine.height * 0.11f).roundToInt().coerceIn(2, engine.height - 1)
+                        val tx = (block.posX ?: (engine.width / 2)).coerceIn(0, engine.width - 1)
+                        val ty = (block.posY ?: defaultTapY).coerceIn(0, engine.height - 1)
                         val rad = (block.radius ?: 2).toFloat().coerceIn(0f, 8f)
                         synchronized(engineLock) {
                             engine.paintTapDisc(tx, ty, rad, dispenseId)
@@ -1602,8 +1711,8 @@ class FluidesViewModel(
                         MaterialType.CONCRETE.id
                     } else null
                     if (targetDrawId != null && (block.posX != null || block.spawnNow != false)) {
-                        val sx = block.posX ?: (engine.width / 2)
-                        val sy = block.posY ?: (engine.height / 2)
+                        val sx = (block.posX ?: (engine.width / 2)).coerceIn(0, engine.width - 1)
+                        val sy = (block.posY ?: (engine.height / 2)).coerceIn(0, engine.height - 1)
                         val rad = (block.radius ?: 6).toFloat().coerceIn(0f, 24f)
                         synchronized(engineLock) {
                             engine.paintDisc(sx, sy, rad, targetDrawId)
@@ -1915,6 +2024,14 @@ class FluidesViewModel(
                     CustomFuelRegistry.replaceAllSpecs(app, backup.customFuels)
                     PowderRecipeRegistry.replaceAllCustomRecipes(app, backup.customPowders)
                     backup.blockConfigJson?.let { BlockConfigRegistry.restoreFromJsonObject(app, it) }
+                    val restoredSpec = BlockConfigRegistry.canvasScaleSpec()
+                    synchronized(engineLock) {
+                        if (engine.width != restoredSpec.width || engine.height != restoredSpec.height) {
+                            val nextEngine = FluidEngine(width = restoredSpec.width, height = restoredSpec.height)
+                            engine = nextEngine
+                            reallocateRenderBuffersLocked(nextEngine)
+                        }
+                    }
                     val restoredDrafts = backup.labDraftsJson
                         ?.let { MixerDraftsStore.restoreAllFromJsonObject(app, it) }
                         ?: MixerDraftsStore.loadAll(app)
@@ -1948,6 +2065,9 @@ class FluidesViewModel(
                             customFuelsVersion = it.customFuelsVersion + 1,
                             blockConfigsVersion = it.blockConfigsVersion + 1,
                             alkaliVaporSensitivityEnabled = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
+                            canvasSizeScale = BlockConfigRegistry.canvasSizeScale,
+                            canvasGridWidth = engine.width,
+                            canvasGridHeight = engine.height,
                             statusBanner = "Restored backup: ${restoredPages.size} projects, ${backup.customFuels.count { f -> f.isCustomized }} fluids, ${backup.customPowders.size} mixes"
                         )
                     }
@@ -2208,12 +2328,13 @@ class FluidesViewModel(
             var pocketSeed = 0
             var pocketOffsetX = 0
             var inPocketCluster = false
+            var stalledTicks = 0
             val centerX = (centerXOverride ?: (engine.width / 2)).coerceIn(8, engine.width - 9)
             val baseY = (startYOverride ?: 4).coerceIn(2, engine.height - 12)
             while (isActive && dropQueue.isNotEmpty()) {
                 val batchSize = 12
+                var placed = 0
                 synchronized(engineLock) {
-                    var placed = 0
                     var attempts = 0
                     while (placed < batchSize && dropQueue.isNotEmpty() && attempts < batchSize * 3) {
                         attempts++
@@ -2251,6 +2372,12 @@ class FluidesViewModel(
                         }
                     }
                 }
+                if (placed == 0) {
+                    stalledTicks++
+                    if (stalledTicks >= 30) break
+                } else {
+                    stalledTicks = 0
+                }
                 sweepTick++
                 _uiState.update {
                     it.copy(
@@ -2271,10 +2398,14 @@ class FluidesViewModel(
                     isAutoPouring = false,
                     autoPourStatusText = null,
                     hasUnsavedChanges = true,
-                    statusBanner = when (dispenseMode) {
-                        PowderDispenseMode.CRAFT -> "Auto-mixed & crafted $mixName ($countTotal grains)"
-                        PowderDispenseMode.RAW -> "Dispensed exact powder mix $mixName ($countTotal grains)"
-                        PowderDispenseMode.POCKETED -> "Layered pocketed $mixName ($countTotal grains)"
+                    statusBanner = if (dropQueue.isEmpty()) {
+                        when (dispenseMode) {
+                            PowderDispenseMode.CRAFT -> "Auto-mixed & crafted $mixName ($countTotal grains)"
+                            PowderDispenseMode.RAW -> "Dispensed exact powder mix $mixName ($countTotal grains)"
+                            PowderDispenseMode.POCKETED -> "Layered pocketed $mixName ($countTotal grains)"
+                        }
+                    } else {
+                        "Chamber full — dispensed ${countTotal - dropQueue.size}/$countTotal grains"
                     }
                 )
             }
@@ -2328,13 +2459,14 @@ class FluidesViewModel(
 
         autoPourJob = viewModelScope.launch {
             var sweepTick = 0
+            var stalledTicks = 0
             val centerX = (centerXOverride ?: (engine.width / 2)).coerceIn(8, engine.width - 9)
             val baseY = (startYOverride ?: 4).coerceIn(2, engine.height - 12)
             while (isActive && dropQueue.isNotEmpty()) {
                 val batchSize = 14
                 var currentMatId: Byte? = null
+                var placed = 0
                 synchronized(engineLock) {
-                    var placed = 0
                     var attempts = 0
                     while (placed < batchSize && dropQueue.isNotEmpty() && attempts < batchSize * 3) {
                         attempts++
@@ -2348,6 +2480,12 @@ class FluidesViewModel(
                             placed++
                         }
                     }
+                }
+                if (placed == 0) {
+                    stalledTicks++
+                    if (stalledTicks >= 30) break
+                } else {
+                    stalledTicks = 0
                 }
                 sweepTick++
                 val remainingMl = pxToMilliliters(dropQueue.size)
@@ -2364,12 +2502,17 @@ class FluidesViewModel(
                 }
                 delay(24L)
             }
+            val dispensedPx = (totalCells - dropQueue.size).coerceAtLeast(0)
             _uiState.update {
                 it.copy(
                     isAutoPouring = false,
                     autoPourStatusText = null,
                     hasUnsavedChanges = true,
-                    statusBanner = "Auto-poured ${formatFluidVolume(totalBatchMl)} ($totalCells px)"
+                    statusBanner = if (dropQueue.isEmpty()) {
+                        "Auto-poured ${formatFluidVolume(totalBatchMl)} ($totalCells px)"
+                    } else {
+                        "Chamber full — poured ${formatFluidVolume(pxToMilliliters(dispensedPx))} ($dispensedPx px)"
+                    }
                 )
             }
             scheduleLiveSessionSave()
@@ -2502,8 +2645,23 @@ class FluidesViewModel(
     }
 
     private suspend fun loadPageIntoEngine(page: SimulationPageEntity) {
+        val targetSize: Int
+        val targetW: Int
+        val targetH: Int
+        synchronized(engineLock) {
+            targetSize = engine.size
+            targetW = engine.width
+            targetH = engine.height
+        }
         val decoded = withContext(Dispatchers.Default) {
-            GridCodec.decode(page.compressedGridBase64, engine.size)
+            GridCodec.decode(
+                base64 = page.compressedGridBase64,
+                expectedSize = targetSize,
+                srcWidth = page.gridWidth,
+                srcHeight = page.gridHeight,
+                dstWidth = targetW,
+                dstHeight = targetH
+            )
         }
         val stats = withContext(Dispatchers.Default) {
             synchronized(engineLock) {

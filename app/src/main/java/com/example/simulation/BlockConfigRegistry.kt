@@ -22,12 +22,14 @@ object BlockConfigRegistry {
     private const val KEY_EXPLODER_POWER = "exploder_power"
     private const val KEY_EXPLODER_SENSITIVITY = "exploder_sensitivity"
     private const val KEY_ALKALI_VAPOR_SENSITIVITY = "alkali_vapor_sensitivity"
+    private const val KEY_CANVAS_SIZE_SCALE = "canvas_size_scale"
 
     const val DEFAULT_CONCRETE_BASE: Int = 0xFF6B7280.toInt()
     const val DEFAULT_CONCRETE_ACCENT: Int = 0xFF9CA3AF.toInt()
     const val DEFAULT_EXPLODER_POWER: Int = 6
     const val DEFAULT_EXPLODER_SENSITIVITY: Int = 6
     const val DEFAULT_ALKALI_VAPOR_SENSITIVITY: Boolean = true
+    const val DEFAULT_CANVAS_SIZE_SCALE: Int = CanvasSizeScale.DEFAULT_SCALE
 
     val concreteSwatches: List<ConcreteColorSwatch> = listOf(
         ConcreteColorSwatch("Default Gray", DEFAULT_CONCRETE_BASE, DEFAULT_CONCRETE_ACCENT),
@@ -63,8 +65,18 @@ object BlockConfigRegistry {
         private set
 
     @Volatile
+    var canvasSizeScale: Int = DEFAULT_CANVAS_SIZE_SCALE
+        private set
+
+    @Volatile
     var configVersion: Int = 0
         private set
+
+    fun canvasScaleSpec(): CanvasScaleSpec = CanvasSizeScale.specFor(canvasSizeScale)
+
+    fun canvasWidth(): Int = canvasScaleSpec().width
+
+    fun canvasHeight(): Int = canvasScaleSpec().height
 
     fun deriveAccentColor(baseArgb: Int): Int {
         val r = ((baseArgb shr 16) and 0xFF)
@@ -115,12 +127,23 @@ object BlockConfigRegistry {
             ?.apply()
     }
 
+    fun updateCanvasSizeScale(context: Context?, scale: Int) {
+        val clamped = CanvasSizeScale.clampScale(scale)
+        canvasSizeScale = clamped
+        configVersion++
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putInt(KEY_CANVAS_SIZE_SCALE, clamped)
+            ?.apply()
+    }
+
     fun toJsonObject(): org.json.JSONObject = org.json.JSONObject().apply {
         put("concreteBaseColor", concreteBaseColor)
         put("concreteAccentColor", concreteAccentColor)
         put("exploderPower", exploderPower)
         put("exploderSensitivity", exploderSensitivity)
         put("alkaliVaporSensitivityEnabled", alkaliVaporSensitivityEnabled)
+        put("canvasSizeScale", canvasSizeScale)
     }
 
     fun restoreFromJsonObject(context: Context?, obj: org.json.JSONObject) {
@@ -129,9 +152,11 @@ object BlockConfigRegistry {
         val power = obj.optInt("exploderPower", DEFAULT_EXPLODER_POWER).coerceIn(1, 10)
         val sensitivity = obj.optInt("exploderSensitivity", DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
         val vaporSens = obj.optBoolean("alkaliVaporSensitivityEnabled", DEFAULT_ALKALI_VAPOR_SENSITIVITY)
+        val scale = CanvasSizeScale.clampScale(obj.optInt("canvasSizeScale", DEFAULT_CANVAS_SIZE_SCALE))
         updateConcreteColor(context, base, accent)
         updateExploderConfig(context, power, sensitivity)
         updateAlkaliVaporSensitivity(context, vaporSens)
+        updateCanvasSizeScale(context, scale)
     }
 
     fun loadFromPrefs(context: Context) {
@@ -142,6 +167,7 @@ object BlockConfigRegistry {
             exploderPower = prefs.getInt(KEY_EXPLODER_POWER, DEFAULT_EXPLODER_POWER).coerceIn(1, 10)
             exploderSensitivity = prefs.getInt(KEY_EXPLODER_SENSITIVITY, DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
             alkaliVaporSensitivityEnabled = prefs.getBoolean(KEY_ALKALI_VAPOR_SENSITIVITY, DEFAULT_ALKALI_VAPOR_SENSITIVITY)
+            canvasSizeScale = CanvasSizeScale.clampScale(prefs.getInt(KEY_CANVAS_SIZE_SCALE, DEFAULT_CANVAS_SIZE_SCALE))
             configVersion++
         } catch (_: Exception) {
             // Keep defaults

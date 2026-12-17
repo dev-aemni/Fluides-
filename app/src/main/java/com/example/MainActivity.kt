@@ -186,6 +186,8 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
                     savedScriptsCount = state.savedScripts.size,
                     alkaliVaporSensitivityEnabled = state.alkaliVaporSensitivityEnabled,
                     onToggleAlkaliVaporSensitivity = viewModel::toggleAlkaliVaporSensitivity,
+                    canvasSizeScale = state.canvasSizeScale,
+                    onSelectCanvasSizeScale = viewModel::setCanvasSizeScale,
                     onExportAppMetadata = ::launchExportFullMetadata,
                     onImportAppMetadata = { importBackupOrItemLauncher.launch(arrayOf("*/*")) },
                     onDismiss = { viewModel.setHomeSettingsDialogVisible(false) }
@@ -235,8 +237,25 @@ private fun FluidesAppRoot(viewModel: FluidesViewModel) {
                 },
                 onExportCustomFluid = ::launchExportCustomFluid,
                 onExportCustomPowder = ::launchExportCustomPowder,
-                onImportCustomItem = { importBackupOrItemLauncher.launch(arrayOf("*/*")) }
+                onImportCustomItem = { importBackupOrItemLauncher.launch(arrayOf("*/*")) },
+                onOpenSettings = { viewModel.setHomeSettingsDialogVisible(true) }
             )
+
+            if (state.showHomeSettingsDialog) {
+                MainMenuSettingsDialog(
+                    savedProjectsCount = pages.size,
+                    customFluidsCount = state.customFuelSpecs.count { it.isCustomized },
+                    customPowdersCount = state.powderRecipes.count { it.isCustom },
+                    savedScriptsCount = state.savedScripts.size,
+                    alkaliVaporSensitivityEnabled = state.alkaliVaporSensitivityEnabled,
+                    onToggleAlkaliVaporSensitivity = viewModel::toggleAlkaliVaporSensitivity,
+                    canvasSizeScale = state.canvasSizeScale,
+                    onSelectCanvasSizeScale = viewModel::setCanvasSizeScale,
+                    onExportAppMetadata = ::launchExportFullMetadata,
+                    onImportAppMetadata = { importBackupOrItemLauncher.launch(arrayOf("*/*")) },
+                    onDismiss = { viewModel.setHomeSettingsDialogVisible(false) }
+                )
+            }
 
             if (state.showHelpSheet) {
                 HelpGuideSheet(

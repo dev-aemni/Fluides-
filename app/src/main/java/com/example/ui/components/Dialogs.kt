@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,6 +58,7 @@ import com.example.data.PresetScenario
 import com.example.data.SimulationPageEntity
 import com.example.simulation.AppReleaseInfo
 import com.example.simulation.BlockConfigRegistry
+import com.example.simulation.CanvasSizeScale
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.FlameabilityMath
 import com.example.simulation.MaterialCatalog
@@ -594,10 +596,16 @@ fun MainMenuSettingsDialog(
     savedScriptsCount: Int,
     alkaliVaporSensitivityEnabled: Boolean = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
     onToggleAlkaliVaporSensitivity: () -> Unit = {},
+    canvasSizeScale: Int = BlockConfigRegistry.canvasSizeScale,
+    onSelectCanvasSizeScale: (Int) -> Unit = {},
     onExportAppMetadata: () -> Unit,
     onImportAppMetadata: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var pendingCanvasScale by remember(canvasSizeScale) {
+        mutableIntStateOf(CanvasSizeScale.clampScale(canvasSizeScale))
+    }
+    val activeCanvasSpec = CanvasSizeScale.specFor(pendingCanvasScale)
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -634,6 +642,91 @@ fun MainMenuSettingsDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_canvas_size_section")
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Canvas Size",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "${activeCanvasSpec.scale}/5 (${activeCanvasSpec.label})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Slider(
+                        value = pendingCanvasScale.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = raw.roundToInt().coerceIn(
+                                CanvasSizeScale.MIN_SCALE,
+                                CanvasSizeScale.MAX_SCALE
+                            )
+                            pendingCanvasScale = snapped
+                        },
+                        onValueChangeFinished = {
+                            if (pendingCanvasScale != canvasSizeScale) {
+                                onSelectCanvasSizeScale(pendingCanvasScale)
+                            }
+                        },
+                        valueRange = CanvasSizeScale.MIN_SCALE.toFloat()..CanvasSizeScale.MAX_SCALE.toFloat(),
+                        steps = CanvasSizeScale.MAX_SCALE - CanvasSizeScale.MIN_SCALE - 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_canvas_size_slider")
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp)
+                    ) {
+                        CanvasSizeScale.presets.forEach { spec ->
+                            Text(
+                                text = "${spec.scale}/5",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (spec.scale == activeCanvasSpec.scale) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "${activeCanvasSpec.width}×${activeCanvasSpec.height} (${activeCanvasSpec.cellCount} cells) • ${activeCanvasSpec.speedHint}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "1/5 zooms in with a small ultra-fast grid. 3/5 is default; 5/5 is full resolution.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 

@@ -2654,4 +2654,114 @@ class FluidEngineTest {
             heavyAvgMs < 16.0
         )
     }
+
+    @Test
+    fun canvasResolutionScalePresetsScalingAndSpeedBenchmark() {
+        val scale1 = com.example.simulation.CanvasSizeScale.specFor(1)
+        val scale3 = com.example.simulation.CanvasSizeScale.specFor(3)
+        val scale5 = com.example.simulation.CanvasSizeScale.specFor(5)
+
+        assertTrue(
+            "Scale 5/5 must match full classic dimensions (162x264)",
+            scale5.width == FluidEngine.GRID_WIDTH && scale5.height == FluidEngine.GRID_HEIGHT
+        )
+        assertTrue(
+            "Default Canvas Size scale must sit in the 2..4 range (default=3)",
+            com.example.simulation.CanvasSizeScale.DEFAULT_SCALE in 2..4 &&
+                com.example.simulation.BlockConfigRegistry.DEFAULT_CANVAS_SIZE_SCALE == 3
+        )
+        assertTrue(
+            "Scale 1/5 (Small) must reduce cell count dramatically (>= 20x fewer than 5/5)",
+            scale5.cellCount / scale1.cellCount >= 20
+        )
+
+        // Preset building & wall preservation at 1/5 (27x44)
+        val smallPreset = com.example.data.GridCodec.buildPreset(
+            com.example.data.PresetScenario.DENSITY_COLUMN,
+            width = scale1.width,
+            height = scale1.height
+        )
+        assertTrue(
+            "1/5 preset must produce exact 27x44 dimensions and contain glass/liquid cells",
+            smallPreset.width == scale1.width &&
+                smallPreset.height == scale1.height &&
+                countMaterial(smallPreset, MaterialType.GLASS) > 0 &&
+                countMaterial(smallPreset, MaterialType.WATER) > 0
+        )
+
+        // Encode at 1/5, render thumbnail directly, and rescale cleanly up to 3/5 and 5/5
+        val encodedSmall = com.example.data.GridCodec.encode(smallPreset)
+        val thumb = com.example.data.GridCodec.renderThumbnailPixels(
+            compressedBase64 = encodedSmall,
+            thumbWidth = 36,
+            thumbHeight = 56
+        )
+        assertTrue("Thumbnail from 1/5 grid must render cleanly", thumb != null && thumb.count { (it and 0x00FFFFFF) != 0 } > 20)
+
+        val scaledToBalanced = com.example.data.GridCodec.decode(
+            base64 = encodedSmall,
+            expectedSize = scale3.cellCount
+        )
+        assertTrue(
+            "Decoding 1/5 grid into 3/5 size must rescale to exact 81x132 cell count",
+            scaledToBalanced != null && scaledToBalanced.types.size == scale3.cellCount
+        )
+
+        // Live resize via captureFullState -> restoreFullState keeps particles intact
+        val fullEngine = FluidEngine(width = scale5.width, height = scale5.height)
+        fullEngine.paintDisc(scale5.width / 2, scale5.height / 2, 10f, MaterialType.WATER.id)
+        val smallEngine = FluidEngine(width = scale1.width, height = scale1.height)
+        smallEngine.restoreFullState(fullEngine.captureFullState())
+        assertTrue(
+            "Rescaling engine from 5/5 to 1/5 must preserve water cells",
+            countMaterial(smallEngine, MaterialType.WATER) > 0
+        )
+
+        // BlockConfigRegistry scale switching + dimension inference round-trip
+        val prevScale = com.example.simulation.BlockConfigRegistry.canvasSizeScale
+        try {
+            com.example.simulation.BlockConfigRegistry.updateCanvasSizeScale(null, 1)
+            assertTrue(
+                "BlockConfigRegistry must expose 27x44 dims when set to scale 1/5",
+                com.example.simulation.BlockConfigRegistry.canvasWidth() == 27 &&
+                    com.example.simulation.BlockConfigRegistry.canvasHeight() == 44
+            )
+            val inferred = com.example.simulation.CanvasSizeScale.inferDimsForCellCount(scale3.cellCount)
+            assertTrue(
+                "inferDimsForCellCount must round-trip 3/5 cellCount to 81x132",
+                inferred.first == 81 && inferred.second == 132
+            )
+        } finally {
+            com.example.simulation.BlockConfigRegistry.updateCanvasSizeScale(null, prevScale)
+        }
+
+        // 1/5 small simulation benchmark should run dramatically faster than 5/5 full canvas
+        val fullPreset = com.example.data.GridCodec.buildPreset(
+            com.example.data.PresetScenario.DENSITY_COLUMN,
+            width = scale5.width,
+            height = scale5.height
+        )
+        repeat(10) {
+            smallPreset.step(computeStats = false)
+            smallPreset.renderPixels()
+            fullPreset.step(computeStats = false)
+            fullPreset.renderPixels()
+        }
+        val tSmall0 = System.nanoTime()
+        repeat(60) {
+            smallPreset.step(computeStats = false)
+            smallPreset.renderPixels()
+        }
+        val smallAvgMs = ((System.nanoTime() - tSmall0) / 60.0) / 1_000_000.0
+        val tFull0 = System.nanoTime()
+        repeat(20) {
+            fullPreset.step(computeStats = false)
+            fullPreset.renderPixels()
+        }
+        val fullAvgMs = ((System.nanoTime() - tFull0) / 20.0) / 1_000_000.0
+        assertTrue(
+            "1/5 small canvas (${smallAvgMs}ms) must be much faster than 5/5 full canvas (${fullAvgMs}ms)",
+            smallAvgMs < fullAvgMs * 0.25 && smallAvgMs < 5.0
+        )
+    }
 }

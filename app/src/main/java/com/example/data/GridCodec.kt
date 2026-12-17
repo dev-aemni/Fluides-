@@ -2,12 +2,15 @@ package com.example.data
 
 import android.content.Context
 import android.util.Base64
+import com.example.simulation.BlockConfigRegistry
+import com.example.simulation.CanvasSizeScale
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
 import com.example.simulation.FluidEngine
 import com.example.simulation.MaterialCatalog
 import com.example.simulation.MaterialType
 import com.example.simulation.MiscibilityGroup
+import com.example.simulation.PhaseState
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -61,7 +64,14 @@ object GridCodec {
         java.util.Base64.getMimeDecoder().decode(encoded)
     }
 
-    fun decode(base64: String, expectedSize: Int): DecodedGrid? {
+    fun decode(
+        base64: String,
+        expectedSize: Int,
+        srcWidth: Int = 0,
+        srcHeight: Int = 0,
+        dstWidth: Int = 0,
+        dstHeight: Int = 0
+    ): DecodedGrid? {
         if (base64.isBlank()) return null
         return try {
             val bytes = base64DecodeNoWrap(base64)
@@ -80,10 +90,26 @@ object GridCodec {
                 if (size == expectedSize) {
                     DecodedGrid(rawTypes, rawTemps, rawLife)
                 } else {
-                    // Clean 2D nearest-neighbor scaling from legacy 108x176 grid to current engine dimensions
-                    val srcW = if (size == 108 * 176) 108 else FluidEngine.GRID_WIDTH
+                    val (inferredSrcW, inferredSrcH) = CanvasSizeScale.inferDimsForCellCount(size)
+                    val srcW = if (srcWidth > 0 && srcHeight > 0 && srcWidth * srcHeight == size) {
+                        srcWidth
+                    } else if (size == 108 * 176) {
+                        108
+                    } else if (inferredSrcW * inferredSrcH == size) {
+                        inferredSrcW
+                    } else {
+                        FluidEngine.GRID_WIDTH
+                    }
                     val srcH = if (srcW > 0) (size / srcW).coerceAtLeast(1) else 1
-                    val dstW = FluidEngine.GRID_WIDTH
+
+                    val (inferredDstW, inferredDstH) = CanvasSizeScale.inferDimsForCellCount(expectedSize)
+                    val dstW = if (dstWidth > 0 && dstHeight > 0 && dstWidth * dstHeight == expectedSize) {
+                        dstWidth
+                    } else if (inferredDstW * inferredDstH == expectedSize) {
+                        inferredDstW
+                    } else {
+                        FluidEngine.GRID_WIDTH
+                    }
                     val dstH = (expectedSize / dstW).coerceAtLeast(1)
                     val types = ByteArray(expectedSize)
                     val temps = FloatArray(expectedSize) { 22f }
@@ -114,7 +140,11 @@ object GridCodec {
         }
     }
 
-    fun decodeTypesOnly(base64: String, expectedSize: Int): ByteArray? {
+    fun decodeTypesRaw(
+        base64: String,
+        srcWidth: Int = 0,
+        srcHeight: Int = 0
+    ): Pair<ByteArray, Pair<Int, Int>>? {
         if (base64.isBlank()) return null
         return try {
             val bytes = base64DecodeNoWrap(base64)
@@ -124,37 +154,66 @@ object GridCodec {
                 if (size <= 0 || size > 100_000) return null
                 val rawTypes = ByteArray(size)
                 dis.readFully(rawTypes)
-                if (size == expectedSize) {
-                    rawTypes
+                val (inferredW, inferredH) = CanvasSizeScale.inferDimsForCellCount(size)
+                val resolvedW = if (srcWidth > 0 && srcHeight > 0 && srcWidth * srcHeight == size) {
+                    srcWidth
+                } else if (inferredW * inferredH == size) {
+                    inferredW
                 } else {
-                    val srcW = if (size == 108 * 176) 108 else FluidEngine.GRID_WIDTH
-                    val srcH = if (srcW > 0) (size / srcW).coerceAtLeast(1) else 1
-                    val dstW = FluidEngine.GRID_WIDTH
-                    val dstH = (expectedSize / dstW).coerceAtLeast(1)
-                    val types = ByteArray(expectedSize)
-                    if (srcW * srcH == size && dstW * dstH == expectedSize) {
-                        for (dy in 0 until dstH) {
-                            val sy = (dy * srcH) / dstH
-                            val sRow = sy * srcW
-                            val dRow = dy * dstW
-                            for (dx in 0 until dstW) {
-                                val sx = (dx * srcW) / dstW
-                                types[dRow + dx] = rawTypes[sRow + sx]
-                            }
-                        }
-                    } else {
-                        System.arraycopy(rawTypes, 0, types, 0, min(size, expectedSize))
-                    }
-                    types
+                    FluidEngine.GRID_WIDTH
                 }
+                val resolvedH = if (resolvedW > 0) (size / resolvedW).coerceAtLeast(1) else 1
+                rawTypes to (resolvedW to resolvedH)
             }
         } catch (_: Exception) {
             null
         }
     }
 
-    fun buildPreset(scenario: PresetScenario): FluidEngine {
-        val engine = FluidEngine()
+    fun decodeTypesOnly(
+        base64: String,
+        expectedSize: Int,
+        srcWidth: Int = 0,
+        srcHeight: Int = 0,
+        dstWidth: Int = 0,
+        dstHeight: Int = 0
+    ): ByteArray? {
+        val (rawTypes, srcDims) = decodeTypesRaw(base64, srcWidth, srcHeight) ?: return null
+        val size = rawTypes.size
+        if (size == expectedSize) return rawTypes
+        val (srcW, srcH) = srcDims
+        val (inferredDstW, inferredDstH) = CanvasSizeScale.inferDimsForCellCount(expectedSize)
+        val dstW = if (dstWidth > 0 && dstHeight > 0 && dstWidth * dstHeight == expectedSize) {
+            dstWidth
+        } else if (inferredDstW * inferredDstH == expectedSize) {
+            inferredDstW
+        } else {
+            FluidEngine.GRID_WIDTH
+        }
+        val dstH = (expectedSize / dstW).coerceAtLeast(1)
+        val types = ByteArray(expectedSize)
+        if (srcW * srcH == size && dstW * dstH == expectedSize) {
+            for (dy in 0 until dstH) {
+                val sy = (dy * srcH) / dstH
+                val sRow = sy * srcW
+                val dRow = dy * dstW
+                for (dx in 0 until dstW) {
+                    val sx = (dx * srcW) / dstW
+                    types[dRow + dx] = rawTypes[sRow + sx]
+                }
+            }
+        } else {
+            System.arraycopy(rawTypes, 0, types, 0, min(size, expectedSize))
+        }
+        return types
+    }
+
+    fun buildPreset(
+        scenario: PresetScenario,
+        width: Int = FluidEngine.GRID_WIDTH,
+        height: Int = FluidEngine.GRID_HEIGHT
+    ): FluidEngine {
+        val engine = FluidEngine(width = width, height = height)
         val w = engine.width
         val h = engine.height
 
@@ -162,12 +221,14 @@ object GridCodec {
         fun sy(v: Int): Int = (v * h) / 176
 
         fun fillRect(x0: Int, y0: Int, x1: Int, y1: Int, mat: MaterialType) {
+            val preserveExistingSolids = mat.phase == PhaseState.LIQUID || mat.phase == PhaseState.POWDER
             for (y in sy(y0).coerceIn(0, h - 1)..sy(y1).coerceIn(0, h - 1)) {
                 for (x in sx(x0).coerceIn(0, w - 1)..sx(x1).coerceIn(0, w - 1)) {
                     val idx = y * w + x
+                    if (preserveExistingSolids && engine.types[idx] != MaterialType.EMPTY.id) continue
                     engine.types[idx] = mat.id
                     engine.temps[idx] = mat.defaultTempC
-                    engine.life[idx] = if (mat.phase == com.example.simulation.PhaseState.LIQUID) 100 else ((x * 7 + y * 13) and 15).toByte()
+                    engine.life[idx] = if (mat.phase == PhaseState.LIQUID) 100 else ((x * 7 + y * 13) and 15).toByte()
                 }
             }
         }
@@ -266,14 +327,28 @@ object GridCodec {
         return obj.toString(2)
     }
 
-    fun importFluds(rawText: String, context: Context? = null): SimulationPageEntity? {
+    fun importFluds(
+        rawText: String,
+        context: Context? = null,
+        targetWidth: Int = BlockConfigRegistry.canvasWidth(),
+        targetHeight: Int = BlockConfigRegistry.canvasHeight()
+    ): SimulationPageEntity? {
         if (rawText.isBlank()) return null
         return try {
             val obj = org.json.JSONObject(rawText.trim())
             val format = obj.optString("format", "")
             if (!format.startsWith("fluds-")) return null
             val compressed = obj.optString("compressedGridBase64", "")
-            val decoded = decode(compressed, FluidEngine.GRID_WIDTH * FluidEngine.GRID_HEIGHT) ?: return null
+            val srcW = obj.optInt("gridWidth", 0)
+            val srcH = obj.optInt("gridHeight", 0)
+            val decoded = decode(
+                base64 = compressed,
+                expectedSize = targetWidth * targetHeight,
+                srcWidth = srcW,
+                srcHeight = srcH,
+                dstWidth = targetWidth,
+                dstHeight = targetHeight
+            ) ?: return null
 
             val customArr = obj.optJSONArray("customFuels")
             if (customArr != null) {
@@ -319,13 +394,10 @@ object GridCodec {
 
             val occupied = decoded.types.count { it.toInt() != 0 }
             val now = System.currentTimeMillis()
-            val normalizedBase64 = if (
-                obj.optInt("gridWidth", 0) == FluidEngine.GRID_WIDTH &&
-                obj.optInt("gridHeight", 0) == FluidEngine.GRID_HEIGHT
-            ) {
+            val normalizedBase64 = if (srcW == targetWidth && srcH == targetHeight) {
                 compressed
             } else {
-                val eng = FluidEngine()
+                val eng = FluidEngine(width = targetWidth, height = targetHeight)
                 eng.loadSnapshot(decoded.types, decoded.temps, decoded.life)
                 encode(eng)
             }
@@ -334,8 +406,8 @@ object GridCodec {
                 notes = obj.optString("notes", "").trim(),
                 ambientTempC = obj.optDouble("ambientTempC", 22.0).toFloat().coerceIn(-200f, 300f),
                 gravityScale = obj.optDouble("gravityScale", 1.0).toFloat().coerceIn(-2.0f, 2.0f),
-                gridWidth = FluidEngine.GRID_WIDTH,
-                gridHeight = FluidEngine.GRID_HEIGHT,
+                gridWidth = targetWidth,
+                gridHeight = targetHeight,
                 compressedGridBase64 = normalizedBase64,
                 particleCount = occupied,
                 createdAt = now,
@@ -349,11 +421,12 @@ object GridCodec {
     fun renderThumbnailPixels(
         compressedBase64: String,
         thumbWidth: Int = 54,
-        thumbHeight: Int = 88
+        thumbHeight: Int = 88,
+        gridWidth: Int = 0,
+        gridHeight: Int = 0
     ): IntArray? {
-        val gridW = FluidEngine.GRID_WIDTH
-        val gridH = FluidEngine.GRID_HEIGHT
-        val decodedTypes = decodeTypesOnly(compressedBase64, gridW * gridH) ?: return null
+        val (decodedTypes, dims) = decodeTypesRaw(compressedBase64, gridWidth, gridHeight) ?: return null
+        val (gridW, gridH) = dims
         val out = IntArray(thumbWidth * thumbHeight)
         val bgArgb = 0xFF06080D.toInt()
         for (ty in 0 until thumbHeight) {

@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.FluidEngine
 import kotlinx.coroutines.flow.Flow
 
@@ -7,10 +8,13 @@ class SimulationRepository(private val dao: SimulationPageDao) {
 
     val allPages: Flow<List<SimulationPageEntity>> = dao.observeAllPages()
 
-    suspend fun ensureSeeded(): Long {
+    suspend fun ensureSeeded(
+        width: Int = BlockConfigRegistry.canvasWidth(),
+        height: Int = BlockConfigRegistry.canvasHeight()
+    ): Long {
         if (dao.getPageCount() == 0) {
             val now = System.currentTimeMillis()
-            val blankEngine = GridCodec.buildPreset(PresetScenario.BLANK)
+            val blankEngine = GridCodec.buildPreset(PresetScenario.BLANK, width = width, height = height)
             val blankId = dao.insertPage(
                 SimulationPageEntity(
                     name = "Blank Page",
@@ -25,7 +29,7 @@ class SimulationRepository(private val dao: SimulationPageDao) {
                     updatedAt = now
                 )
             )
-            val rocketEngine = GridCodec.buildPreset(PresetScenario.ROCKET_NOZZLE)
+            val rocketEngine = GridCodec.buildPreset(PresetScenario.ROCKET_NOZZLE, width = width, height = height)
             dao.insertPage(
                 SimulationPageEntity(
                     name = "Rocket Engine Nozzle",
@@ -40,7 +44,7 @@ class SimulationRepository(private val dao: SimulationPageDao) {
                     updatedAt = now - 1000
                 )
             )
-            val densityEngine = GridCodec.buildPreset(PresetScenario.DENSITY_COLUMN)
+            val densityEngine = GridCodec.buildPreset(PresetScenario.DENSITY_COLUMN, width = width, height = height)
             dao.insertPage(
                 SimulationPageEntity(
                     name = "Hydrocarbon Density Tower",
@@ -55,7 +59,7 @@ class SimulationRepository(private val dao: SimulationPageDao) {
                     updatedAt = now - 2000
                 )
             )
-            val volcanoEngine = GridCodec.buildPreset(PresetScenario.VOLCANO_CRYO)
+            val volcanoEngine = GridCodec.buildPreset(PresetScenario.VOLCANO_CRYO, width = width, height = height)
             dao.insertPage(
                 SimulationPageEntity(
                     name = "Magma & Steel Boiler",
@@ -82,9 +86,11 @@ class SimulationRepository(private val dao: SimulationPageDao) {
         notes: String,
         scenario: PresetScenario,
         ambientTempC: Float = 22f,
-        gravityScale: Float = 1.0f
+        gravityScale: Float = 1.0f,
+        width: Int = BlockConfigRegistry.canvasWidth(),
+        height: Int = BlockConfigRegistry.canvasHeight()
     ): Long {
-        val engine = GridCodec.buildPreset(scenario)
+        val engine = GridCodec.buildPreset(scenario, width = width, height = height)
         engine.ambientTempC = ambientTempC
         engine.gravityScale = gravityScale
         val now = System.currentTimeMillis()

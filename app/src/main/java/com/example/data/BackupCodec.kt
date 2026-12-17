@@ -238,14 +238,22 @@ object BackupCodec {
     private fun pageFromJsonObject(obj: JSONObject): SimulationPageEntity? {
         val compressed = obj.optString("compressedGridBase64", "")
         if (compressed.isBlank()) return null
-        val decoded = GridCodec.decode(compressed, FluidEngine.GRID_WIDTH * FluidEngine.GRID_HEIGHT) ?: return null
-        val normalizedBase64 = if (
-            obj.optInt("gridWidth", 0) == FluidEngine.GRID_WIDTH &&
-            obj.optInt("gridHeight", 0) == FluidEngine.GRID_HEIGHT
-        ) {
+        val savedW = obj.optInt("gridWidth", 0)
+        val savedH = obj.optInt("gridHeight", 0)
+        val rawInfo = GridCodec.decodeTypesRaw(compressed, savedW, savedH) ?: return null
+        val (targetW, targetH) = rawInfo.second
+        val decoded = GridCodec.decode(
+            base64 = compressed,
+            expectedSize = targetW * targetH,
+            srcWidth = savedW,
+            srcHeight = savedH,
+            dstWidth = targetW,
+            dstHeight = targetH
+        ) ?: return null
+        val normalizedBase64 = if (savedW == targetW && savedH == targetH) {
             compressed
         } else {
-            val eng = FluidEngine()
+            val eng = FluidEngine(width = targetW, height = targetH)
             eng.loadSnapshot(decoded.types, decoded.temps, decoded.life)
             GridCodec.encode(eng)
         }
@@ -256,8 +264,8 @@ object BackupCodec {
             notes = obj.optString("notes", "").trim(),
             ambientTempC = obj.optDouble("ambientTempC", 22.0).toFloat().coerceIn(-200f, 300f),
             gravityScale = obj.optDouble("gravityScale", 1.0).toFloat().coerceIn(-2.0f, 2.0f),
-            gridWidth = FluidEngine.GRID_WIDTH,
-            gridHeight = FluidEngine.GRID_HEIGHT,
+            gridWidth = targetW,
+            gridHeight = targetH,
             compressedGridBase64 = normalizedBase64,
             particleCount = occupied,
             createdAt = obj.optLong("createdAt", now),

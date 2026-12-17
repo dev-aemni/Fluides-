@@ -87,7 +87,9 @@ fun SimulationCanvas(
     activePourMaterialId: Byte? = activePourMaterial?.id,
     frameTickProvider: () -> Long = { frameTick },
     imageBitmapProvider: (() -> ImageBitmap)? = null,
-    onStrokeEnd: () -> Unit = {}
+    onStrokeEnd: () -> Unit = {},
+    gridWidth: Int = FluidEngine.GRID_WIDTH,
+    gridHeight: Int = FluidEngine.GRID_HEIGHT
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnStrokeEnd by rememberUpdatedState(onStrokeEnd)
@@ -95,9 +97,6 @@ fun SimulationCanvas(
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var cachedVignetteSize by remember { mutableStateOf(Size.Zero) }
     var cachedVignetteBrush by remember { mutableStateOf<Brush?>(null) }
-
-    val gridWidth = FluidEngine.GRID_WIDTH
-    val gridHeight = FluidEngine.GRID_HEIGHT
 
     Box(
         modifier = modifier
@@ -157,7 +156,7 @@ fun SimulationCanvas(
                 image = activeImage,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = FilterQuality.Low
+                filterQuality = if (gridWidth <= 54) FilterQuality.None else FilterQuality.Low
             )
 
             if (!thermalVision) {
