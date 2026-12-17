@@ -1,11 +1,17 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +29,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.AutoFixHigh
@@ -56,7 +65,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -93,11 +101,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.simulation.BlockConfigRegistry
@@ -149,6 +163,35 @@ fun FluidesScreen(
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showSaveMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showCategoryMenu by remember { mutableStateOf(false) }
+    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var speedAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+    var saveAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+    var overflowAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+    var categoryAnchorBounds by remember { mutableStateOf<Rect?>(null) }
+
+    fun dismissAllMenus() {
+        showSpeedMenu = false
+        showSaveMenu = false
+        showOverflowMenu = false
+        showCategoryMenu = false
+    }
+
+    val categoryOptions = remember {
+        listOf<Pair<MaterialCategory?, String>>(
+            null to "All Lists",
+            MaterialCategory.ELEMENTS to "Elements & Nuclear",
+            MaterialCategory.POWDERS_BASE to "Base Powders",
+            MaterialCategory.POWDERS_REACTIVE to "Craft Powders",
+            MaterialCategory.FUELS to "Fuels & Oils",
+            MaterialCategory.OXIDISERS to "Oxidisers",
+            MaterialCategory.CORROSIVE_LIQUIDS to "Corrosive Liquids",
+            MaterialCategory.COOLANTS to "Coolants",
+            MaterialCategory.THERMAL to "Fire & Sparks",
+            MaterialCategory.SOLIDS to "Solids",
+            MaterialCategory.CUSTOM_FUELS to "Custom Fuels"
+        )
+    }
 
     val hasAnyModalOpen = state.showClearWarning ||
         state.showPagesSheet ||
@@ -169,7 +212,8 @@ fun FluidesScreen(
         state.showExploderConfigDialog ||
         showSpeedMenu ||
         showSaveMenu ||
-        showOverflowMenu
+        showOverflowMenu ||
+        showCategoryMenu
 
     BackHandler(enabled = !hasAnyModalOpen) {
         viewModel.returnToHomeMenu()
@@ -183,6 +227,11 @@ fun FluidesScreen(
         }
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootCoords = it }
+    ) {
     Scaffold(
         containerColor = Color.Black,
         snackbarHost = {
@@ -260,8 +309,14 @@ fun FluidesScreen(
                         }
                     }
 
-                    // Single compact Speed button: tap toggles 1x/2x, long-press opens 0.5x..4x menu!
-                    Box {
+                    // Single compact Speed button: tap cycles speeds, long-press opens 0.5x..4x menu!
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            rootCoords?.let { root ->
+                                speedAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                            }
+                        }
+                    ) {
                         val speedLabel = if (state.speedMultiplier == 0.5f) {
                             "0.5x"
                         } else {
@@ -280,7 +335,10 @@ fun FluidesScreen(
                                 .clip(MaterialTheme.shapes.small)
                                 .combinedClickable(
                                     onClick = { viewModel.toggleSpeedQuick() },
-                                    onLongClick = { showSpeedMenu = true }
+                                    onLongClick = {
+                                        dismissAllMenus()
+                                        showSpeedMenu = true
+                                    }
                                 )
                                 .testTag("speed_button")
                         ) {
@@ -299,32 +357,6 @@ fun FluidesScreen(
                                 )
                             }
                         }
-
-                        DropdownMenu(
-                            expanded = showSpeedMenu,
-                            onDismissRequest = { showSpeedMenu = false }
-                        ) {
-                            listOf(
-                                0.5f to "0.5x (Slow Motion)",
-                                1.0f to "1x (Normal)",
-                                2.0f to "2x (Fast)",
-                                3.0f to "3x (Turbo)",
-                                4.0f to "4x (Hyper)"
-                            ).forEach { (speedVal, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    trailingIcon = {
-                                        if (state.speedMultiplier == speedVal) {
-                                            Icon(Icons.Rounded.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.setSpeedMultiplier(speedVal)
-                                        showSpeedMenu = false
-                                    }
-                                )
-                            }
-                        }
                     }
 
                     IconButton(
@@ -337,9 +369,18 @@ fun FluidesScreen(
                         )
                     }
 
-                    Box {
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            rootCoords?.let { root ->
+                                saveAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                            }
+                        }
+                    ) {
                         IconButton(
-                            onClick = { showSaveMenu = true },
+                            onClick = {
+                                dismissAllMenus()
+                                showSaveMenu = true
+                            },
                             modifier = Modifier.testTag("top_save_menu_button")
                         ) {
                             BadgedBox(
@@ -360,227 +401,25 @@ fun FluidesScreen(
                                 )
                             }
                         }
-                        DropdownMenu(
-                            expanded = showSaveMenu,
-                            onDismissRequest = { showSaveMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text("Save")
-                                        Text(
-                                            text = "Overwrite \"${state.activePage?.name ?: "Blueprint"}\"",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null) },
-                                onClick = {
-                                    viewModel.saveActivePage(showToast = true)
-                                    showSaveMenu = false
-                                },
-                                modifier = Modifier.testTag("save_overwrite_button")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text("Save As...")
-                                        Text(
-                                            text = "Save as new blueprint",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.SaveAs, contentDescription = null) },
-                                onClick = {
-                                    viewModel.setSaveAsDialogVisible(true)
-                                    showSaveMenu = false
-                                },
-                                modifier = Modifier.testTag("save_as_new_button")
-                            )
-                        }
                     }
 
-                    Box {
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            rootCoords?.let { root ->
+                                overflowAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                            }
+                        }
+                    ) {
                         IconButton(
-                            onClick = { showOverflowMenu = true },
+                            onClick = {
+                                dismissAllMenus()
+                                showOverflowMenu = true
+                            },
                             modifier = Modifier.testTag("top_overflow_menu_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "More lab options"
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false },
-                            modifier = Modifier
-                                .width(214.dp)
-                                .heightIn(max = 350.dp)
-                        ) {
-                            if (!state.isRunning) {
-                                WorkflowColoredMenuItem(
-                                    label = "Step Frame",
-                                    icon = Icons.Rounded.SkipNext,
-                                    tintColor = WorkflowMenuPalette.StepFrame,
-                                    onClick = {
-                                        viewModel.stepOnce()
-                                        showOverflowMenu = false
-                                    }
-                                )
-                            }
-                            WorkflowColoredMenuItem(
-                                label = "Auto-Pour (mL)",
-                                icon = Icons.Rounded.Science,
-                                tintColor = WorkflowMenuPalette.AutoPour,
-                                onClick = {
-                                    viewModel.setAutoPourSheetVisible(true)
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Powder Mix",
-                                icon = Icons.Rounded.Grain,
-                                tintColor = WorkflowMenuPalette.PowderMix,
-                                onClick = {
-                                    viewModel.setAutoPowderMixSheetVisible(true)
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Custom Fluid",
-                                icon = Icons.Rounded.Tune,
-                                tintColor = WorkflowMenuPalette.CustomFluid,
-                                onClick = {
-                                    viewModel.setCustomFuelSheetVisible(true)
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Fluides Script",
-                                icon = Icons.Rounded.Code,
-                                tintColor = WorkflowMenuPalette.ScriptEditor,
-                                onClick = {
-                                    viewModel.setScriptSheetVisible(true)
-                                    showOverflowMenu = false
-                                },
-                                modifier = Modifier.testTag("menu_fluides_script")
-                            )
-                            WorkflowColoredMenuItem(
-                                label = if (state.thermalVision) "IR Thermal: ON" else "IR Thermal: OFF",
-                                icon = Icons.Rounded.Thermostat,
-                                tintColor = WorkflowMenuPalette.ThermalVision,
-                                onClick = {
-                                    viewModel.toggleThermalVision()
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = if (state.tiltGravityEnabled) "Tilt Gravity: ON" else "Tilt Gravity: OFF",
-                                icon = Icons.Rounded.ScreenRotation,
-                                tintColor = WorkflowMenuPalette.TiltGravity,
-                                onClick = {
-                                    viewModel.toggleTiltGravity()
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = if (state.alkaliVaporSensitivityEnabled) {
-                                    "Alkali Vapor: ON"
-                                } else {
-                                    "Alkali Vapor: OFF"
-                                },
-                                icon = Icons.Rounded.WaterDrop,
-                                tintColor = WorkflowMenuPalette.AlkaliTrigger,
-                                onClick = {
-                                    viewModel.toggleAlkaliVaporSensitivity()
-                                    showOverflowMenu = false
-                                },
-                                modifier = Modifier.testTag("menu_alkali_vapor_toggle")
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Save",
-                                icon = Icons.Outlined.Save,
-                                tintColor = WorkflowMenuPalette.SaveOverwrite,
-                                onClick = {
-                                    viewModel.saveActivePage(showToast = true)
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Save As...",
-                                icon = Icons.Outlined.SaveAs,
-                                tintColor = WorkflowMenuPalette.SaveAsNew,
-                                onClick = {
-                                    viewModel.setSaveAsDialogVisible(true)
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Edit Page",
-                                icon = Icons.Outlined.Edit,
-                                tintColor = WorkflowMenuPalette.EditPage,
-                                onClick = {
-                                    state.activePage?.let { viewModel.startEditingPage(it) }
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Pages",
-                                icon = Icons.Outlined.FolderOpen,
-                                tintColor = WorkflowMenuPalette.PagesManager,
-                                onClick = {
-                                    viewModel.setPagesSheetVisible(true)
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Export .fluds",
-                                icon = Icons.Rounded.FileDownload,
-                                tintColor = WorkflowMenuPalette.ExportFluds,
-                                onClick = {
-                                    onExportActiveFluds()
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Settings (${state.canvasSizeScale}/5)",
-                                icon = Icons.Rounded.Settings,
-                                tintColor = WorkflowMenuPalette.SettingsCanvas,
-                                onClick = {
-                                    onOpenSettings()
-                                    showOverflowMenu = false
-                                },
-                                modifier = Modifier.testTag("menu_settings_canvas_size")
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Help",
-                                icon = Icons.AutoMirrored.Rounded.HelpOutline,
-                                tintColor = WorkflowMenuPalette.HelpGuide,
-                                onClick = {
-                                    onOpenHelp()
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Copy Context",
-                                icon = Icons.Rounded.ContentCopy,
-                                tintColor = WorkflowMenuPalette.CopyContext,
-                                onClick = {
-                                    onCopyHelpContext()
-                                    showOverflowMenu = false
-                                }
-                            )
-                            WorkflowColoredMenuItem(
-                                label = "Main Menu",
-                                icon = Icons.Rounded.Home,
-                                tintColor = WorkflowMenuPalette.MainMenu,
-                                onClick = {
-                                    viewModel.returnToHomeMenu()
-                                    showOverflowMenu = false
-                                }
                             )
                         }
                     }
@@ -651,7 +490,13 @@ fun FluidesScreen(
                                 customFuelSpecs = state.customFuelSpecs,
                                 customFuelsVersion = state.customFuelsVersion,
                                 blockConfigsVersion = state.blockConfigsVersion,
-                                onSelectCategory = viewModel::selectQuickCategory,
+                                categoryOptions = categoryOptions,
+                                rootCoordsProvider = { rootCoords },
+                                onOpenCategoryMenu = { bounds ->
+                                    dismissAllMenus()
+                                    categoryAnchorBounds = bounds
+                                    showCategoryMenu = true
+                                },
                                 onSelectMaterialId = viewModel::selectMaterialId,
                                 onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
                             )
@@ -727,7 +572,13 @@ fun FluidesScreen(
                                 customFuelSpecs = state.customFuelSpecs,
                                 customFuelsVersion = state.customFuelsVersion,
                                 blockConfigsVersion = state.blockConfigsVersion,
-                                onSelectCategory = viewModel::selectQuickCategory,
+                                categoryOptions = categoryOptions,
+                                rootCoordsProvider = { rootCoords },
+                                onOpenCategoryMenu = { bounds ->
+                                    dismissAllMenus()
+                                    categoryAnchorBounds = bounds
+                                    showCategoryMenu = true
+                                },
                                 onSelectMaterialId = viewModel::selectMaterialId,
                                 onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
                             )
@@ -749,6 +600,287 @@ fun FluidesScreen(
                 }
             }
         }
+    }
+
+    InWindowAnchoredMenu(
+        expanded = showSpeedMenu,
+        anchorBounds = speedAnchorBounds,
+        alignEnd = true,
+        preferAbove = false,
+        maxWidth = 210.dp,
+        maxHeight = 280.dp,
+        onDismissRequest = { showSpeedMenu = false }
+    ) {
+        listOf(
+            0.5f to "0.5x (Slow Motion)",
+            1.0f to "1x (Normal)",
+            2.0f to "2x (Fast)",
+            3.0f to "3x (Turbo)",
+            4.0f to "4x (Hyper)"
+        ).forEach { (speedVal, label) ->
+            DropdownMenuItem(
+                text = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                trailingIcon = {
+                    if (state.speedMultiplier == speedVal) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                onClick = {
+                    viewModel.setSpeedMultiplier(speedVal)
+                    showSpeedMenu = false
+                }
+            )
+        }
+    }
+
+    InWindowAnchoredMenu(
+        expanded = showSaveMenu,
+        anchorBounds = saveAnchorBounds,
+        alignEnd = true,
+        preferAbove = false,
+        maxWidth = 232.dp,
+        maxHeight = 200.dp,
+        onDismissRequest = { showSaveMenu = false }
+    ) {
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text("Save", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Overwrite \"${state.activePage?.name ?: "Blueprint"}\"",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            onClick = {
+                viewModel.saveActivePage(showToast = true)
+                showSaveMenu = false
+            },
+            modifier = Modifier.testTag("save_overwrite_button")
+        )
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text("Save As...", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Save as new blueprint",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            leadingIcon = { Icon(Icons.Outlined.SaveAs, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            onClick = {
+                viewModel.setSaveAsDialogVisible(true)
+                showSaveMenu = false
+            },
+            modifier = Modifier.testTag("save_as_new_button")
+        )
+    }
+
+    InWindowAnchoredMenu(
+        expanded = showOverflowMenu,
+        anchorBounds = overflowAnchorBounds,
+        alignEnd = true,
+        preferAbove = false,
+        fixedWidth = 214.dp,
+        maxHeight = 350.dp,
+        onDismissRequest = { showOverflowMenu = false }
+    ) {
+        if (!state.isRunning) {
+            WorkflowColoredMenuItem(
+                label = "Step Frame",
+                icon = Icons.Rounded.SkipNext,
+                tintColor = WorkflowMenuPalette.StepFrame,
+                onClick = {
+                    viewModel.stepOnce()
+                    showOverflowMenu = false
+                }
+            )
+        }
+        WorkflowColoredMenuItem(
+            label = "Auto-Pour (mL)",
+            icon = Icons.Rounded.Science,
+            tintColor = WorkflowMenuPalette.AutoPour,
+            onClick = {
+                viewModel.setAutoPourSheetVisible(true)
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Powder Mix",
+            icon = Icons.Rounded.Grain,
+            tintColor = WorkflowMenuPalette.PowderMix,
+            onClick = {
+                viewModel.setAutoPowderMixSheetVisible(true)
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Custom Fluid",
+            icon = Icons.Rounded.Tune,
+            tintColor = WorkflowMenuPalette.CustomFluid,
+            onClick = {
+                viewModel.setCustomFuelSheetVisible(true)
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Fluides Script",
+            icon = Icons.Rounded.Code,
+            tintColor = WorkflowMenuPalette.ScriptEditor,
+            onClick = {
+                viewModel.setScriptSheetVisible(true)
+                showOverflowMenu = false
+            },
+            modifier = Modifier.testTag("menu_fluides_script")
+        )
+        WorkflowColoredMenuItem(
+            label = if (state.thermalVision) "IR Thermal: ON" else "IR Thermal: OFF",
+            icon = Icons.Rounded.Thermostat,
+            tintColor = WorkflowMenuPalette.ThermalVision,
+            onClick = {
+                viewModel.toggleThermalVision()
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = if (state.tiltGravityEnabled) "Tilt Gravity: ON" else "Tilt Gravity: OFF",
+            icon = Icons.Rounded.ScreenRotation,
+            tintColor = WorkflowMenuPalette.TiltGravity,
+            onClick = {
+                viewModel.toggleTiltGravity()
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = if (state.alkaliVaporSensitivityEnabled) "Alkali Vapor: ON" else "Alkali Vapor: OFF",
+            icon = Icons.Rounded.WaterDrop,
+            tintColor = WorkflowMenuPalette.AlkaliTrigger,
+            onClick = {
+                viewModel.toggleAlkaliVaporSensitivity()
+                showOverflowMenu = false
+            },
+            modifier = Modifier.testTag("menu_alkali_vapor_toggle")
+        )
+        WorkflowColoredMenuItem(
+            label = "Save",
+            icon = Icons.Outlined.Save,
+            tintColor = WorkflowMenuPalette.SaveOverwrite,
+            onClick = {
+                viewModel.saveActivePage(showToast = true)
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Save As...",
+            icon = Icons.Outlined.SaveAs,
+            tintColor = WorkflowMenuPalette.SaveAsNew,
+            onClick = {
+                viewModel.setSaveAsDialogVisible(true)
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Edit Page",
+            icon = Icons.Outlined.Edit,
+            tintColor = WorkflowMenuPalette.EditPage,
+            onClick = {
+                state.activePage?.let { viewModel.startEditingPage(it) }
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Pages",
+            icon = Icons.Outlined.FolderOpen,
+            tintColor = WorkflowMenuPalette.PagesManager,
+            onClick = {
+                viewModel.setPagesSheetVisible(true)
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Export .fluds",
+            icon = Icons.Rounded.FileDownload,
+            tintColor = WorkflowMenuPalette.ExportFluds,
+            onClick = {
+                onExportActiveFluds()
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Settings (${state.canvasSizeScale}/5)",
+            icon = Icons.Rounded.Settings,
+            tintColor = WorkflowMenuPalette.SettingsCanvas,
+            onClick = {
+                onOpenSettings()
+                showOverflowMenu = false
+            },
+            modifier = Modifier.testTag("menu_settings_canvas_size")
+        )
+        WorkflowColoredMenuItem(
+            label = "Help",
+            icon = Icons.AutoMirrored.Rounded.HelpOutline,
+            tintColor = WorkflowMenuPalette.HelpGuide,
+            onClick = {
+                onOpenHelp()
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Copy Context",
+            icon = Icons.Rounded.ContentCopy,
+            tintColor = WorkflowMenuPalette.CopyContext,
+            onClick = {
+                onCopyHelpContext()
+                showOverflowMenu = false
+            }
+        )
+        WorkflowColoredMenuItem(
+            label = "Main Menu",
+            icon = Icons.Rounded.Home,
+            tintColor = WorkflowMenuPalette.MainMenu,
+            onClick = {
+                showOverflowMenu = false
+                viewModel.returnToHomeMenu()
+            }
+        )
+    }
+
+    InWindowAnchoredMenu(
+        expanded = showCategoryMenu,
+        anchorBounds = categoryAnchorBounds,
+        alignEnd = false,
+        preferAbove = true,
+        maxWidth = 220.dp,
+        maxHeight = 320.dp,
+        onDismissRequest = { showCategoryMenu = false }
+    ) {
+        categoryOptions.forEach { (cat, label) ->
+            DropdownMenuItem(
+                text = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                trailingIcon = {
+                    if (state.selectedQuickCategory == cat) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                onClick = {
+                    viewModel.selectQuickCategory(cat)
+                    showCategoryMenu = false
+                }
+            )
+        }
+    }
     }
 
     if (state.showClearWarning) {
@@ -939,12 +1071,14 @@ private fun QuickMaterialStrip(
     customFuelSpecs: List<CustomFuelSpec>,
     customFuelsVersion: Int,
     blockConfigsVersion: Int,
-    onSelectCategory: (MaterialCategory?) -> Unit,
+    categoryOptions: List<Pair<MaterialCategory?, String>>,
+    rootCoordsProvider: () -> LayoutCoordinates?,
+    onOpenCategoryMenu: (Rect?) -> Unit,
     onSelectMaterialId: (Byte) -> Unit,
     onOpenAllMaterials: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showCategoryMenu by remember { mutableStateOf(false) }
+    var chipAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     val staticBeforeCustom = remember {
         listOf(
             // Thermal & Flame Elements
@@ -1074,32 +1208,22 @@ private fun QuickMaterialStrip(
         else allOrderedIds.filter { MaterialCatalog.category(it) == selectedCategory }
     }
 
-    val categoryOptions = remember {
-        listOf<Pair<MaterialCategory?, String>>(
-            null to "All Lists",
-            MaterialCategory.ELEMENTS to "Elements & Nuclear",
-            MaterialCategory.POWDERS_BASE to "Base Powders",
-            MaterialCategory.POWDERS_REACTIVE to "Craft Powders",
-            MaterialCategory.FUELS to "Fuels & Oils",
-            MaterialCategory.OXIDISERS to "Oxidisers",
-            MaterialCategory.CORROSIVE_LIQUIDS to "Corrosive Liquids",
-            MaterialCategory.COOLANTS to "Coolants",
-            MaterialCategory.THERMAL to "Fire & Sparks",
-            MaterialCategory.SOLIDS to "Solids",
-            MaterialCategory.CUSTOM_FUELS to "Custom Fuels"
-        )
-    }
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        Box {
+        Box(
+            modifier = Modifier.onGloballyPositioned { coords ->
+                rootCoordsProvider()?.let { root ->
+                    chipAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                }
+            }
+        ) {
             val activeLabel = categoryOptions.firstOrNull { it.first == selectedCategory }?.second ?: "All"
             FilterChip(
                 selected = selectedCategory != null,
-                onClick = { showCategoryMenu = true },
+                onClick = { onOpenCategoryMenu(chipAnchorBounds) },
                 label = {
                     Text(
                         text = activeLabel,
@@ -1115,28 +1239,10 @@ private fun QuickMaterialStrip(
                     )
                 },
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .height(30.dp)
                     .testTag("quick_category_filter_button")
             )
-            DropdownMenu(
-                expanded = showCategoryMenu,
-                onDismissRequest = { showCategoryMenu = false }
-            ) {
-                categoryOptions.forEach { (cat, label) ->
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        trailingIcon = {
-                            if (selectedCategory == cat) {
-                                Icon(Icons.Rounded.Check, contentDescription = null)
-                            }
-                        },
-                        onClick = {
-                            onSelectCategory(cat)
-                            showCategoryMenu = false
-                        }
-                    )
-                }
-            }
         }
 
         LazyRow(
@@ -1527,6 +1633,88 @@ private fun NativeToolPanel(
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InWindowAnchoredMenu(
+    expanded: Boolean,
+    anchorBounds: Rect?,
+    alignEnd: Boolean,
+    preferAbove: Boolean,
+    fixedWidth: Dp? = null,
+    maxWidth: Dp = 240.dp,
+    maxHeight: Dp = 350.dp,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    BackHandler(enabled = expanded) {
+        onDismissRequest()
+    }
+    AnimatedVisibility(
+        visible = expanded,
+        enter = fadeIn(animationSpec = tween(120)) + scaleIn(animationSpec = tween(120), initialScale = 0.94f),
+        exit = fadeOut(animationSpec = tween(90))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { onDismissRequest() }
+                }
+        ) {
+            val widthModifier = if (fixedWidth != null) {
+                Modifier.width(fixedWidth)
+            } else {
+                Modifier.widthIn(min = 180.dp, max = maxWidth)
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = MaterialTheme.shapes.medium,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                        val placeable = measurable.measure(looseConstraints)
+                        val padPx = 8.dp.roundToPx()
+                        val gapPx = 4.dp.roundToPx()
+                        val bounds = anchorBounds
+                        val maxX = (constraints.maxWidth - placeable.width - padPx).coerceAtLeast(padPx)
+                        val desiredX = when {
+                            bounds != null && alignEnd -> bounds.right.roundToInt() - placeable.width
+                            bounds != null -> bounds.left.roundToInt()
+                            alignEnd -> maxX
+                            else -> padPx
+                        }
+                        val x = desiredX.coerceIn(padPx, maxX)
+                        val maxY = (constraints.maxHeight - placeable.height - padPx).coerceAtLeast(padPx)
+                        val desiredY = when {
+                            bounds != null && preferAbove -> bounds.top.roundToInt() - placeable.height - gapPx
+                            bounds != null -> bounds.bottom.roundToInt() + gapPx
+                            preferAbove -> maxY
+                            else -> padPx * 4
+                        }
+                        val y = desiredY.coerceIn(padPx, maxY)
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.placeRelative(x, y)
+                        }
+                    }
+                    .then(widthModifier)
+                    .heightIn(max = maxHeight)
+                    .pointerInput(Unit) {
+                        detectTapGestures { /* keep menu open when tapping non-item spacing */ }
+                    }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp)
+                ) {
+                    content()
+                }
             }
         }
     }
