@@ -83,6 +83,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -274,6 +275,7 @@ fun FluidesScreen(
                             },
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .height(36.dp)
                                 .clip(MaterialTheme.shapes.small)
                                 .combinedClickable(
@@ -413,11 +415,14 @@ fun FluidesScreen(
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
+                            onDismissRequest = { showOverflowMenu = false },
+                            modifier = Modifier
+                                .width(214.dp)
+                                .heightIn(max = 350.dp)
                         ) {
                             if (!state.isRunning) {
                                 WorkflowColoredMenuItem(
-                                    label = "Step 1 Frame",
+                                    label = "Step Frame",
                                     icon = Icons.Rounded.SkipNext,
                                     tintColor = WorkflowMenuPalette.StepFrame,
                                     onClick = {
@@ -427,7 +432,7 @@ fun FluidesScreen(
                                 )
                             }
                             WorkflowColoredMenuItem(
-                                label = "Auto-Pour Fluids (mL)",
+                                label = "Auto-Pour (mL)",
                                 icon = Icons.Rounded.Science,
                                 tintColor = WorkflowMenuPalette.AutoPour,
                                 onClick = {
@@ -436,7 +441,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Auto Powder Mix (Recipes)",
+                                label = "Powder Mix",
                                 icon = Icons.Rounded.Grain,
                                 tintColor = WorkflowMenuPalette.PowderMix,
                                 onClick = {
@@ -445,7 +450,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Custom Fluid Designer",
+                                label = "Custom Fluid",
                                 icon = Icons.Rounded.Tune,
                                 tintColor = WorkflowMenuPalette.CustomFluid,
                                 onClick = {
@@ -454,7 +459,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Fluides Script (Code Editor)",
+                                label = "Fluides Script",
                                 icon = Icons.Rounded.Code,
                                 tintColor = WorkflowMenuPalette.ScriptEditor,
                                 onClick = {
@@ -473,7 +478,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = if (state.tiltGravityEnabled) "Phone Tilt Gravity: ON" else "Phone Tilt Gravity: OFF",
+                                label = if (state.tiltGravityEnabled) "Tilt Gravity: ON" else "Tilt Gravity: OFF",
                                 icon = Icons.Rounded.ScreenRotation,
                                 tintColor = WorkflowMenuPalette.TiltGravity,
                                 onClick = {
@@ -483,9 +488,9 @@ fun FluidesScreen(
                             )
                             WorkflowColoredMenuItem(
                                 label = if (state.alkaliVaporSensitivityEnabled) {
-                                    "Alkali Vapor Trigger: ON"
+                                    "Alkali Vapor: ON"
                                 } else {
-                                    "Alkali Vapor Trigger: OFF"
+                                    "Alkali Vapor: OFF"
                                 },
                                 icon = Icons.Rounded.WaterDrop,
                                 tintColor = WorkflowMenuPalette.AlkaliTrigger,
@@ -496,7 +501,7 @@ fun FluidesScreen(
                                 modifier = Modifier.testTag("menu_alkali_vapor_toggle")
                             )
                             WorkflowColoredMenuItem(
-                                label = "Save (Overwrite)",
+                                label = "Save",
                                 icon = Icons.Outlined.Save,
                                 tintColor = WorkflowMenuPalette.SaveOverwrite,
                                 onClick = {
@@ -505,7 +510,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Save As New Blueprint...",
+                                label = "Save As...",
                                 icon = Icons.Outlined.SaveAs,
                                 tintColor = WorkflowMenuPalette.SaveAsNew,
                                 onClick = {
@@ -514,7 +519,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Rename / Edit Page",
+                                label = "Edit Page",
                                 icon = Icons.Outlined.Edit,
                                 tintColor = WorkflowMenuPalette.EditPage,
                                 onClick = {
@@ -523,7 +528,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Pages Manager",
+                                label = "Pages",
                                 icon = Icons.Outlined.FolderOpen,
                                 tintColor = WorkflowMenuPalette.PagesManager,
                                 onClick = {
@@ -541,7 +546,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Settings • Canvas ${state.canvasSizeScale}/5",
+                                label = "Settings (${state.canvasSizeScale}/5)",
                                 icon = Icons.Rounded.Settings,
                                 tintColor = WorkflowMenuPalette.SettingsCanvas,
                                 onClick = {
@@ -551,7 +556,7 @@ fun FluidesScreen(
                                 modifier = Modifier.testTag("menu_settings_canvas_size")
                             )
                             WorkflowColoredMenuItem(
-                                label = "Help Guide",
+                                label = "Help",
                                 icon = Icons.AutoMirrored.Rounded.HelpOutline,
                                 tintColor = WorkflowMenuPalette.HelpGuide,
                                 onClick = {
@@ -560,7 +565,7 @@ fun FluidesScreen(
                                 }
                             )
                             WorkflowColoredMenuItem(
-                                label = "Copy Help Context",
+                                label = "Copy Context",
                                 icon = Icons.Rounded.ContentCopy,
                                 tintColor = WorkflowMenuPalette.CopyContext,
                                 onClick = {
@@ -1536,26 +1541,40 @@ private fun WorkflowColoredMenuItem(
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
-    val bgTint = tintColor.copy(alpha = if (isDark) 0.17f else 0.34f)
-    val borderTint = tintColor.copy(alpha = if (isDark) 0.30f else 0.48f)
-    val iconColor = if (isDark) tintColor else lerp(tintColor, Color.Black, 0.42f)
+    val bgTint = tintColor.copy(alpha = if (isDark) 0.08f else 0.16f)
+    val borderTint = tintColor.copy(alpha = if (isDark) 0.16f else 0.26f)
+    val iconColor = if (isDark) tintColor.copy(alpha = 0.92f) else lerp(tintColor, Color.Black, 0.48f)
     val labelColor = if (isDark) {
-        lerp(MaterialTheme.colorScheme.onSurface, tintColor, 0.24f)
+        lerp(MaterialTheme.colorScheme.onSurface, tintColor, 0.14f)
     } else {
         MaterialTheme.colorScheme.onSurface
     }
     DropdownMenuItem(
-        text = { Text(label) },
-        leadingIcon = { Icon(icon, contentDescription = null) },
+        text = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+        },
         onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
         colors = MenuDefaults.itemColors(
             textColor = labelColor,
             leadingIconColor = iconColor
         ),
         modifier = modifier
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .padding(horizontal = 4.dp, vertical = 1.dp)
             .clip(MaterialTheme.shapes.small)
             .background(bgTint)
-            .border(1.dp, borderTint, MaterialTheme.shapes.small)
+            .border(0.5.dp, borderTint, MaterialTheme.shapes.small)
     )
 }

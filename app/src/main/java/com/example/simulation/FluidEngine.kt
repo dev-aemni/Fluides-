@@ -2408,8 +2408,8 @@ class FluidEngine(
                         if (temp >= 210f && hasAirOrGasContact && rng.nextFloat() < 0.05f) {
                             types[idx] = MaterialType.CHARCOAL_DUST.id
                             temps[idx] = 180f
-                            life[idx] = 100
-                            fuelRemainder[idx] = 100f
+                            life[idx] = 35
+                            fuelRemainder[idx] = 35f
                             val ux = x + upDx
                             val uy = y + upDy
                             if (ux in 0 until w && uy in 0 until h && types[uy * w + ux] == emptyId) {
@@ -2467,7 +2467,7 @@ class FluidEngine(
                                 if (fuelRemainder[idx] <= 0f) fuelRemainder[idx] = 100f
                             }
                             if (burning[idx]) {
-                                val rem = (if (fuelRemainder[idx] > 0f) fuelRemainder[idx] else 100f) - 0.14f * 8.0f
+                                val rem = (if (fuelRemainder[idx] > 0f) fuelRemainder[idx] else 100f) - max(0.14f * 8.0f, 2.25f)
                                 fuelRemainder[idx] = rem
                                 life[idx] = rem.toInt().coerceIn(0, 100).toByte()
                                 temps[idx] = min(860f, temp + (860f - temp) * 0.12f)
@@ -2510,31 +2510,43 @@ class FluidEngine(
                                 }
                             }
                         }
-                        if (temp >= 235f && hasAirOrGasContact && rng.nextFloat() < 0.06f) {
+                        if (temp >= 235f && hasAirOrGasContact && rng.nextFloat() < 0.08f) {
                             types[idx] = if (rng.nextFloat() < 0.45f) MaterialType.ASH.id else MaterialType.SMOKE.id
                             temps[idx] = 205f
                             life[idx] = 28
                             fuelRemainder[idx] = 0f
-                        } else if (temp >= 115f && hasAirOrGasContact && rng.nextFloat() < 0.025f) {
+                        } else if (temp >= 115f && hasAirOrGasContact) {
                             val soakedId = flameStyle[idx]
                             val soakedInt = soakedId.toInt() and 0x7F
                             val ux = x + upDx
                             val uy = y + upDy
                             if (soakedId != 0.toByte() && matHasFlash[soakedInt]) {
-                                if (ux in 0 until w && uy in 0 until h && types[uy * w + ux] == emptyId) {
+                                val baseRem = if (fuelRemainder[idx] > 0f) fuelRemainder[idx] else 100f
+                                val rem = baseRem - 2.4f
+                                fuelRemainder[idx] = rem
+                                life[idx] = rem.toInt().coerceIn(0, 100).toByte()
+                                if (ux in 0 until w && uy in 0 until h && types[uy * w + ux] == emptyId && rng.nextFloat() < 0.18f) {
                                     val uIdx = uy * w + ux
                                     types[uIdx] = MaterialType.FIRE.id
                                     temps[uIdx] = 680f
                                     life[uIdx] = rng.nextInt(12, 22).toByte()
                                     flameStyle[uIdx] = matFlameStyle[soakedInt]
                                 }
-                                if (rng.nextFloat() < 0.25f) {
-                                    types[idx] = MaterialType.CHARCOAL_DUST.id
-                                    temps[idx] = 190f
-                                    life[idx] = 100
-                                    fuelRemainder[idx] = 100f
+                                if (rem <= 0f) {
+                                    burning[idx] = false
+                                    fuelRemainder[idx] = 0f
+                                    if (rng.nextFloat() < 0.42f) {
+                                        types[idx] = MaterialType.ASH.id
+                                        temps[idx] = 185f
+                                        life[idx] = 100
+                                    } else {
+                                        types[idx] = MaterialType.CHARCOAL_DUST.id
+                                        temps[idx] = 210f
+                                        life[idx] = 28
+                                        fuelRemainder[idx] = 28f
+                                    }
                                 }
-                            } else {
+                            } else if (rng.nextFloat() < 0.045f) {
                                 if (ux in 0 until w && uy in 0 until h && types[uy * w + ux] == emptyId) {
                                     val uIdx = uy * w + ux
                                     types[uIdx] = MaterialType.STEAM.id
@@ -2560,7 +2572,10 @@ class FluidEngine(
                         }
                         if (matId == MaterialType.CALCIUM_CARBIDE.id && hasAdjacentAlkaliTrigger) {
                             burning[idx] = true
-                            if (fuelRemainder[idx] <= 0f) fuelRemainder[idx] = 100f
+                            val baseRem = if (fuelRemainder[idx] > 0f) fuelRemainder[idx] else 100f
+                            val rem = baseRem - 4.5f
+                            fuelRemainder[idx] = rem
+                            life[idx] = rem.toInt().coerceIn(0, 100).toByte()
                             temps[idx] = max(temp, 1650f)
                             val ux = x + upDx
                             val uy = y + upDy
@@ -2574,6 +2589,21 @@ class FluidEngine(
                                     life[uIdx] = rng.nextInt(16, 26).toByte()
                                     flameStyle[uIdx] = 6
                                 }
+                            }
+                            if (rem <= 0f) {
+                                burning[idx] = false
+                                fuelRemainder[idx] = 0f
+                                if (rng.nextFloat() < 0.45f) {
+                                    types[idx] = MaterialType.ASH.id
+                                    temps[idx] = 320f
+                                    life[idx] = 100
+                                } else {
+                                    types[idx] = MaterialType.FIRE.id
+                                    temps[idx] = 1850f
+                                    life[idx] = rng.nextInt(12, 22).toByte()
+                                    flameStyle[idx] = 6
+                                }
+                                continue
                             }
                         }
                         if (matId == MaterialType.LITHIUM.id && hasAdjacentAlkaliTrigger) {
@@ -2700,7 +2730,22 @@ class FluidEngine(
                                     else -> 2.0f
                                 }
                                 val rateMultiplier = (if (isRocketCombustion) 3.0f else 1.0f) * oxidizerBoost * phaseBurnScale
-                                val consumed = burnRate * rateMultiplier
+                                val baseConsumed = burnRate * rateMultiplier
+                                val consumed = when {
+                                    matPhaseO == liqOrd && !isRocketCombustion && !isMatOxidizer ->
+                                        if (baseConsumed < 2.12f) 1.65f + (baseConsumed / 2.12f) * 0.45f else baseConsumed
+                                    matPhaseO == liqOrd && isMatOxidizer && !isRocketCombustion ->
+                                        max(baseConsumed, 1.85f)
+                                    matId == MaterialType.COAL_DUST.id ->
+                                        max(baseConsumed, 1.95f)
+                                    matId == MaterialType.CHARCOAL_DUST.id || matId == MaterialType.SMOKE_FLARE.id ->
+                                        max(baseConsumed, 2.08f)
+                                    matPhaseO == powOrd ->
+                                        max(baseConsumed, 2.20f)
+                                    matPhaseO == solidOrd ->
+                                        max(baseConsumed, 2.25f)
+                                    else -> baseConsumed
+                                }
                                 val rem = (if (fuelRemainder[idx] > 0f) fuelRemainder[idx] else 100f) - consumed
                                 fuelRemainder[idx] = rem
                                 life[idx] = rem.toInt().coerceIn(0, 100).toByte()
@@ -2915,8 +2960,8 @@ class FluidEngine(
                                                 roll < 0.58f -> {
                                                     types[idx] = MaterialType.CHARCOAL_DUST.id
                                                     temps[idx] = 240f
-                                                    life[idx] = 100
-                                                    fuelRemainder[idx] = 100f
+                                                    life[idx] = 26
+                                                    fuelRemainder[idx] = 26f
                                                 }
                                                 else -> {
                                                     types[idx] = MaterialType.FIRE.id
@@ -2937,8 +2982,8 @@ class FluidEngine(
                                                 roll < 0.72f -> {
                                                     types[idx] = MaterialType.COAL_DUST.id
                                                     temps[idx] = 280f
-                                                    life[idx] = 100
-                                                    fuelRemainder[idx] = 100f
+                                                    life[idx] = 26
+                                                    fuelRemainder[idx] = 26f
                                                 }
                                                 else -> {
                                                     types[idx] = MaterialType.SMOKE.id
@@ -2955,8 +3000,8 @@ class FluidEngine(
                                             } else {
                                                 types[idx] = MaterialType.CHARCOAL_DUST.id
                                                 temps[idx] = 280f
-                                                life[idx] = 100
-                                                fuelRemainder[idx] = 100f
+                                                life[idx] = 26
+                                                fuelRemainder[idx] = 26f
                                             }
                                         }
                                         isRocketCombustion -> {

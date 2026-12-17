@@ -2764,4 +2764,84 @@ class FluidEngineTest {
             smallAvgMs < fullAvgMs * 0.25 && smallAvgMs < 5.0
         )
     }
+
+    @Test
+    fun heavyOilsPowdersSolidsGelsAndCustomFuelsBurnOutCompletely() {
+        // 1. Slow/heavy oils & liquid fuels (Bunker Oil, Crude Oil, Napalm, Diesel) burn out completely rather than endlessly
+        for (fuel in listOf(
+            MaterialType.BUNKER_OIL,
+            MaterialType.CRUDE_OIL,
+            MaterialType.NAPALM,
+            MaterialType.DIESEL
+        )) {
+            val eng = FluidEngine(width = 16, height = 16)
+            for (x in 6..10) eng.types[11 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+            eng.types[10 * 16 + 6] = MaterialType.INDESTRUCTIBLE.id
+            eng.types[10 * 16 + 10] = MaterialType.INDESTRUCTIBLE.id
+            for (x in 7..9) {
+                val idx = 10 * 16 + x
+                eng.types[idx] = fuel.id
+                eng.temps[idx] = fuel.autoIgnitionC ?: 280f
+                eng.life[idx] = 100
+            }
+            eng.paintDisc(8, 9, radiusCells = 1.5f, material = MaterialType.FIRE)
+            repeat(110) { eng.step() }
+            assertTrue(
+                "${fuel.displayName} must consume completely within 110 ticks (left=${countMaterial(eng, fuel)})",
+                countMaterial(eng, fuel) == 0
+            )
+        }
+
+        // 2. Slow powders (Coal Dust, Charcoal Dust) & flammable solids (Solid Coal, Vulcanized Rubber) consume cleanly
+        for (mat in listOf(
+            MaterialType.COAL_DUST,
+            MaterialType.CHARCOAL_DUST,
+            MaterialType.SOLID_COAL,
+            MaterialType.VULCANIZED_RUBBER
+        )) {
+            val eng = FluidEngine(width = 16, height = 16)
+            for (x in 6..10) eng.types[11 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+            for (x in 7..9) {
+                val idx = 10 * 16 + x
+                eng.types[idx] = mat.id
+                eng.temps[idx] = (mat.autoIgnitionC ?: 350f) + 60f
+                eng.life[idx] = 100
+            }
+            eng.paintDisc(8, 9, radiusCells = 1.5f, material = MaterialType.FIRE)
+            repeat(150) { eng.step() }
+            assertTrue(
+                "${mat.displayName} must burn out cleanly without endless charcoal/coal residue (left=${countMaterial(eng, mat) + countMaterial(eng, MaterialType.COAL_DUST) + countMaterial(eng, MaterialType.CHARCOAL_DUST)})",
+                countMaterial(eng, mat) == 0 &&
+                    countMaterial(eng, MaterialType.COAL_DUST) == 0 &&
+                    countMaterial(eng, MaterialType.CHARCOAL_DUST) == 0
+            )
+        }
+
+        // 3. Oil-soaked Polyacrylic Gel consumes cleanly when burned rather than looping indefinitely
+        val gelEng = FluidEngine(width = 16, height = 16)
+        for (x in 6..10) gelEng.types[11 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+        gelEng.types[10 * 16 + 8] = MaterialType.POLYACRYLIC_GEL.id
+        gelEng.temps[10 * 16 + 8] = 200f
+        gelEng.flameStyle[10 * 16 + 8] = MaterialType.KEROSENE.id
+        gelEng.paintDisc(8, 9, radiusCells = 1f, material = MaterialType.FIRE)
+        repeat(150) { gelEng.step() }
+        assertTrue(
+            "Oil-soaked Polyacrylic Gel must burn out completely (gel=${countMaterial(gelEng, MaterialType.POLYACRYLIC_GEL)}, charcoal=${countMaterial(gelEng, MaterialType.CHARCOAL_DUST)})",
+            countMaterial(gelEng, MaterialType.POLYACRYLIC_GEL) == 0 &&
+                countMaterial(gelEng, MaterialType.CHARCOAL_DUST) == 0
+        )
+
+        // 4. Calcium Carbide in Water burns vigorously and consumes rather than sparking forever
+        val carbideEng = FluidEngine(width = 16, height = 16)
+        for (x in 6..10) carbideEng.types[11 * 16 + x] = MaterialType.INDESTRUCTIBLE.id
+        carbideEng.types[10 * 16 + 8] = MaterialType.CALCIUM_CARBIDE.id
+        carbideEng.types[10 * 16 + 7] = MaterialType.WATER.id
+        carbideEng.types[10 * 16 + 9] = MaterialType.WATER.id
+        repeat(80) { carbideEng.step() }
+        assertTrue(
+            "Calcium Carbide in water must consume cleanly (left=${countMaterial(carbideEng, MaterialType.CALCIUM_CARBIDE)})",
+            countMaterial(carbideEng, MaterialType.CALCIUM_CARBIDE) == 0
+        )
+    }
 }
+

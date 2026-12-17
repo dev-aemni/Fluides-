@@ -545,13 +545,20 @@ class FluidesViewModel(
             var fpsFrameCounter = 0
             var smoothedFps = 0
             var lastPublishedWasBlank = false
+            var halfSpeedPhase = false
             while (isActive) {
                 val state = _uiState.value
                 if (state.isRunning && !state.showHomeMenu) {
                     val frameStartNs = System.nanoTime()
                     val speed = state.speedMultiplier
-                    val steps = if (speed < 1.0f) 1 else speed.toInt().coerceIn(1, 4)
-                    val targetFrameMs = if (speed < 1.0f) 24L else 8L
+                    val isHalfSpeed = speed < 0.75f
+                    val steps = if (isHalfSpeed) {
+                        halfSpeedPhase = !halfSpeedPhase
+                        if (halfSpeedPhase) 1 else 0
+                    } else {
+                        speed.roundToInt().coerceIn(1, 4)
+                    }
+                    val targetFrameMs = if (isHalfSpeed) 20L else 8L
 
                     val nowMsBefore = System.currentTimeMillis()
                     val hudSyncDue = (nowMsBefore - lastHudSyncAtMs >= 150L) || state.probeSample != null
@@ -613,7 +620,7 @@ class FluidesViewModel(
                                 }
                             }
                             val physicsStartNs = System.nanoTime()
-                            val stepBudgetNs = 14_000_000L
+                            val stepBudgetNs = 120_000_000L
                             var executed = 0
                             while (executed < steps) {
                                 if (executed > 0 && (System.nanoTime() - physicsStartNs) >= stepBudgetNs) break
@@ -992,7 +999,13 @@ class FluidesViewModel(
 
     fun toggleSpeedQuick() {
         val current = _uiState.value.speedMultiplier
-        val next = if (current == 1.0f) 2.0f else 1.0f
+        val next = when {
+            current < 0.75f -> 1.0f
+            current < 1.5f -> 2.0f
+            current < 2.5f -> 3.0f
+            current < 3.5f -> 4.0f
+            else -> 0.5f
+        }
         _uiState.update { it.copy(speedMultiplier = next) }
         scheduleLiveSessionSave()
     }
