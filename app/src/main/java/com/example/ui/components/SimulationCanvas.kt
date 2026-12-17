@@ -1,10 +1,6 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.RuntimeShader
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,13 +38,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
@@ -61,46 +57,6 @@ import com.example.simulation.ProbeSample
 import com.example.ui.ToolMode
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private const val FLUIDES_AGSL_SHADER = """
-uniform shader content;
-uniform vec2 resolution;
-uniform float time;
-
-half4 main(float2 fragCoord) {
-    float4 base = float4(content.eval(fragCoord));
-    float2 res = max(resolution, float2(1.0, 1.0));
-    float2 uv = fragCoord / res;
-
-    // Fast 4-tap diamond bloom for flames, sparks, lava, radiation & fizz (halves texture fetches)
-    float2 s1 = float2(2.8, 2.8);
-    float3 n1 = float3(content.eval(fragCoord + float2(s1.x, 0.0)).rgb);
-    float3 n2 = float3(content.eval(fragCoord - float2(s1.x, 0.0)).rgb);
-    float3 n3 = float3(content.eval(fragCoord + float2(0.0, s1.y)).rgb);
-    float3 n4 = float3(content.eval(fragCoord - float2(0.0, s1.y)).rgb);
-    float3 nearAvg = (n1 + n2 + n3 + n4) * 0.25;
-    float nearPeak = max(nearAvg.r, max(nearAvg.g, nearAvg.b));
-    float3 bloom = nearAvg * smoothstep(0.46, 0.96, nearPeak) * 0.44;
-
-    // Subtle specular caustic shimmer on cool wet liquids/acids without washing blacks
-    float luma = dot(base.rgb, float3(0.2126, 0.7152, 0.0722));
-    float coolMask = smoothstep(0.14, 0.65, luma) * step(base.r * 0.95, max(base.g, base.b));
-    float wave = sin(uv.x * 42.0 + time * 2.4) * cos(uv.y * 34.0 - time * 1.7);
-    float shimmer = max(0.0, wave) * 0.045 * coolMask;
-
-    // Smooth optical chamber vignette
-    float2 cDist = (uv - 0.5) * float2(1.0, 0.92);
-    float vig = 1.0 - smoothstep(0.38, 0.78, dot(cDist, cDist)) * 0.16;
-
-    float3 outRgb = clamp((base.rgb + bloom + float3(shimmer)) * vig, 0.0, 1.0);
-    return half4(outRgb, base.a);
-}
-"""
-
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class FluidRuntimeShaderHolder {
-    val shader = RuntimeShader(FLUIDES_AGSL_SHADER)
-}
 
 fun formatFluidVolume(ml: Int): String {
     return if (ml >= 1000) {
@@ -130,19 +86,18 @@ fun SimulationCanvas(
     selectedMaterialId: Byte = selectedMaterial.id,
     activePourMaterialId: Byte? = activePourMaterial?.id,
     frameTickProvider: () -> Long = { frameTick },
+    imageBitmapProvider: (() -> ImageBitmap)? = null,
     onStrokeEnd: () -> Unit = {}
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnStrokeEnd by rememberUpdatedState(onStrokeEnd)
-    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+    val fallbackImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var cachedVignetteSize by remember { mutableStateOf(Size.Zero) }
+    var cachedVignetteBrush by remember { mutableStateOf<Brush?>(null) }
 
     val gridWidth = FluidEngine.GRID_WIDTH
     val gridHeight = FluidEngine.GRID_HEIGHT
-
-    val shaderHolder = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) FluidRuntimeShaderHolder() else null
-    }
 
     Box(
         modifier = modifier
@@ -153,22 +108,6 @@ fun SimulationCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    if (!thermalVision && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shaderHolder != null) {
-                        val t = (frameTickProvider() % 10_000L) * 0.032f
-                        shaderHolder.shader.setFloatUniform(
-                            "resolution",
-                            size.width.coerceAtLeast(1f),
-                            size.height.coerceAtLeast(1f)
-                        )
-                        shaderHolder.shader.setFloatUniform("time", t)
-                        renderEffect = AndroidRenderEffect
-                            .createRuntimeShaderEffect(shaderHolder.shader, "content")
-                            .asComposeRenderEffect()
-                    } else {
-                        renderEffect = null
-                    }
-                }
                 .pointerInput(gridWidth, gridHeight) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -213,16 +152,18 @@ fun SimulationCanvas(
             @Suppress("UNUSED_EXPRESSION")
             frameTickProvider()
 
+            val activeImage = imageBitmapProvider?.invoke() ?: fallbackImageBitmap
             drawImage(
-                image = imageBitmap,
+                image = activeImage,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 filterQuality = FilterQuality.Low
             )
 
             if (!thermalVision) {
-                drawRect(
-                    brush = Brush.radialGradient(
+                if (cachedVignetteBrush == null || cachedVignetteSize != size) {
+                    cachedVignetteSize = size
+                    cachedVignetteBrush = Brush.radialGradient(
                         colors = listOf(
                             Color.Transparent,
                             Color.Transparent,
@@ -231,7 +172,8 @@ fun SimulationCanvas(
                         center = center,
                         radius = size.maxDimension * 0.72f
                     )
-                )
+                }
+                cachedVignetteBrush?.let { drawRect(brush = it) }
             }
 
             pointerCell?.let { (gx, gy) ->

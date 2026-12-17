@@ -2592,4 +2592,66 @@ class FluidEngineTest {
             com.example.simulation.FlameabilityMath.ignitionTierLabel(92).contains("Extreme Torch")
         )
     }
+
+    @Test
+    fun emptyGridAnd2000LiterLiquidPerformanceBenchmark() {
+        // 1. Empty clear chamber must skip clean rows cleanly in step + renderPixels
+        val clearEngine = FluidEngine()
+        clearEngine.clear()
+        // Warmup JIT
+        repeat(10) {
+            clearEngine.step(computeStats = false)
+            clearEngine.renderPixels()
+        }
+        val clearStartNs = System.nanoTime()
+        repeat(60) {
+            clearEngine.step(computeStats = false)
+            clearEngine.renderPixels()
+        }
+        val clearAvgMs = ((System.nanoTime() - clearStartNs) / 60.0) / 1_000_000.0
+        assertTrue(
+            "Empty chamber step+render average (${clearAvgMs}ms) should stay sub-2ms for 120 FPS headroom",
+            clearAvgMs < 2.0
+        )
+
+        // 2. Heavy 2000L (~9,000 cells) liquid basin pour & settle benchmark
+        val heavyEngine = FluidEngine()
+        heavyEngine.clear()
+        // Brick basin near bottom holding ~9,000 liquid cells (2000 L)
+        for (x in 6 until heavyEngine.width - 6) {
+            heavyEngine.types[(heavyEngine.height - 6) * heavyEngine.width + x] = MaterialType.BRICK.id
+        }
+        for (y in heavyEngine.height - 72 until heavyEngine.height - 6) {
+            heavyEngine.types[y * heavyEngine.width + 6] = MaterialType.BRICK.id
+            heavyEngine.types[y * heavyEngine.width + (heavyEngine.width - 7)] = MaterialType.BRICK.id
+        }
+        // Fill ~60 rows x 148 cols = ~8,880 cells (2000 L) of mixed Water + Kerosene
+        for (y in heavyEngine.height - 66 until heavyEngine.height - 6) {
+            val mat = if (y % 2 == 0) MaterialType.WATER.id else MaterialType.KEROSENE.id
+            for (x in 7 until heavyEngine.width - 7) {
+                val idx = y * heavyEngine.width + x
+                heavyEngine.types[idx] = mat
+                heavyEngine.temps[idx] = 22f
+            }
+        }
+        heavyEngine.markAllRowsDirty()
+        heavyEngine.refreshStats()
+        assertTrue("2000L benchmark must populate >= 8500 liquid cells", heavyEngine.liquidParticleCount >= 8500)
+
+        // Warmup ticks
+        repeat(6) {
+            heavyEngine.step(computeStats = false)
+            heavyEngine.renderPixels()
+        }
+        val heavyStartNs = System.nanoTime()
+        repeat(30) {
+            heavyEngine.step(computeStats = false)
+            heavyEngine.renderPixels()
+        }
+        val heavyAvgMs = ((System.nanoTime() - heavyStartNs) / 30.0) / 1_000_000.0
+        assertTrue(
+            "2000L (~9000 liquid cells) step+render average (${heavyAvgMs}ms) must stay fast (< 16ms)",
+            heavyAvgMs < 16.0
+        )
+    }
 }

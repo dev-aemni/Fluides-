@@ -10,6 +10,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BackupCodec
@@ -158,12 +160,36 @@ class FluidesViewModel(
     private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     val engine = FluidEngine()
-    val renderBitmap: Bitmap = Bitmap.createBitmap(
-        engine.renderWidth,
-        engine.renderHeight,
-        Bitmap.Config.ARGB_8888
-    )
-    private val pixelCopy = IntArray(engine.renderSize)
+    private val renderBitmaps = Array(2) {
+        Bitmap.createBitmap(
+            engine.renderWidth,
+            engine.renderHeight,
+            Bitmap.Config.ARGB_8888
+        )
+    }
+    private val renderImageBitmaps = Array(2) { renderBitmaps[it].asImageBitmap() }
+    @Volatile
+    private var frontBitmapIdx = 0
+
+    val renderBitmap: Bitmap
+        get() = renderBitmaps[frontBitmapIdx]
+
+    fun currentRenderImageBitmap(): ImageBitmap = renderImageBitmaps[frontBitmapIdx]
+
+    private fun publishEnginePixelsLocked() {
+        val backIdx = 1 - frontBitmapIdx
+        renderBitmaps[backIdx].setPixels(
+            engine.pixelBuffer,
+            0,
+            engine.renderWidth,
+            0,
+            0,
+            engine.renderWidth,
+            engine.renderHeight
+        )
+        frontBitmapIdx = backIdx
+    }
+
     private val engineLock = Any()
 
     val pages: StateFlow<List<SimulationPageEntity>> = repository.allPages
@@ -409,7 +435,7 @@ class FluidesViewModel(
             synchronized(engineLock) {
                 engine.restoreFullState(saved.engineState)
                 engine.renderPixels()
-                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                publishEnginePixelsLocked()
                 EngineStatsSnapshot(
                     activeParticles = engine.activeParticleCount,
                     liquidParticles = engine.liquidParticleCount,
@@ -418,7 +444,6 @@ class FluidesViewModel(
                 )
             }
         }
-        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
 
         val validSelectedId = if (
             MaterialCatalog.enumOrNull(saved.selectedMaterialId) != null ||
@@ -473,6 +498,7 @@ class FluidesViewModel(
             var fpsWindowStartNs = System.nanoTime()
             var fpsFrameCounter = 0
             var smoothedFps = 0
+            var lastPublishedWasBlank = false
             while (isActive) {
                 val state = _uiState.value
                 if (state.isRunning && !state.showHomeMenu) {
@@ -481,10 +507,14 @@ class FluidesViewModel(
                     val steps = if (speed < 1.0f) 1 else speed.toInt().coerceIn(1, 4)
                     val targetFrameMs = if (speed < 1.0f) 24L else 8L
 
+                    val nowMsBefore = System.currentTimeMillis()
+                    val hudSyncDue = (nowMsBefore - lastHudSyncAtMs >= 150L) || state.probeSample != null
+
                     var drainedLiquidPx = 0
                     var drainedLiquidMatId: Byte? = null
                     var sawNewLiquidStroke = false
                     var didPaintAny = false
+                    var uploadedBitmap = false
 
                     val stats = withContext(Dispatchers.Default) {
                         synchronized(engineLock) {
@@ -536,29 +566,40 @@ class FluidesViewModel(
                                     }
                                 }
                             }
-                            repeat(steps) { stepIdx ->
-                                engine.step(computeStats = (stepIdx == steps - 1))
+                            val physicsStartNs = System.nanoTime()
+                            val stepBudgetNs = 14_000_000L
+                            var executed = 0
+                            while (executed < steps) {
+                                if (executed > 0 && (System.nanoTime() - physicsStartNs) >= stepBudgetNs) break
+                                engine.step(computeStats = false)
+                                executed++
                             }
-                            engine.renderPixels()
-                            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
-                            EngineStatsSnapshot(
-                                activeParticles = engine.activeParticleCount,
-                                liquidParticles = engine.liquidParticleCount,
-                                avgTempC = engine.averageTempC,
-                                maxTempC = engine.maxTempC
-                            )
+                            val hasRenderWork = engine.hasRenderActivity() || didPaintAny
+                            val needStats = hudSyncDue || didPaintAny || drainedLiquidPx > 0
+                            if (needStats) {
+                                engine.refreshStats()
+                            }
+                            if (hasRenderWork || !lastPublishedWasBlank) {
+                                engine.renderPixels()
+                                publishEnginePixelsLocked()
+                                lastPublishedWasBlank = !hasRenderWork
+                                uploadedBitmap = true
+                            }
+                            if (needStats) {
+                                EngineStatsSnapshot(
+                                    activeParticles = engine.activeParticleCount,
+                                    liquidParticles = engine.liquidParticleCount,
+                                    avgTempC = engine.averageTempC,
+                                    maxTempC = engine.maxTempC
+                                )
+                            } else {
+                                null
+                            }
                         }
                     }
-                    renderBitmap.setPixels(
-                        pixelCopy,
-                        0,
-                        engine.renderWidth,
-                        0,
-                        0,
-                        engine.renderWidth,
-                        engine.renderHeight
-                    )
-                    renderFrameTick.longValue = renderFrameTick.longValue + 1L
+                    if (uploadedBitmap) {
+                        renderFrameTick.longValue = renderFrameTick.longValue + 1L
+                    }
 
                     if (drainedLiquidPx > 0 && drainedLiquidMatId != null) {
                         pourHideJob?.cancel()
@@ -585,7 +626,7 @@ class FluidesViewModel(
                     }
 
                     val nowMs = System.currentTimeMillis()
-                    if (nowMs - lastHudSyncAtMs >= 160L || drainedLiquidPx > 0 || didPaintAny || state.probeSample != null) {
+                    if (stats != null && (nowMs - lastHudSyncAtMs >= 150L || drainedLiquidPx > 0 || didPaintAny || state.probeSample != null)) {
                         lastHudSyncAtMs = nowMs
                         val nextFluidMl = pxToMilliliters(stats.liquidParticles)
                         val currentProbe = state.probeSample?.let { p ->
@@ -670,7 +711,7 @@ class FluidesViewModel(
                 synchronized(engineLock) {
                     engine.step()
                     engine.renderPixels()
-                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                    publishEnginePixelsLocked()
                     EngineStatsSnapshot(
                         activeParticles = engine.activeParticleCount,
                         liquidParticles = engine.liquidParticleCount,
@@ -679,7 +720,6 @@ class FluidesViewModel(
                     )
                 }
             }
-            renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
             renderFrameTick.longValue = renderFrameTick.longValue + 1L
             val currentProbe = _uiState.value.probeSample?.let { p ->
                 synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
@@ -746,9 +786,8 @@ class FluidesViewModel(
                         erase = isErase
                     )
                     engine.renderPixels()
-                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                    publishEnginePixelsLocked()
                 }
-                renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
                 renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 val isLiquidPour = !isErase && MaterialCatalog.phase(activeMatId) == PhaseState.LIQUID
                 if (isLiquidPour && addedPx > 0) {
@@ -796,9 +835,8 @@ class FluidesViewModel(
                         dispenseMaterialId = tapMatId
                     )
                     engine.renderPixels()
-                    System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                    publishEnginePixelsLocked()
                 }
-                renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
                 renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 _uiState.update {
                     it.copy(
@@ -922,11 +960,10 @@ class FluidesViewModel(
             engine.thermalVision = next
             if (!_uiState.value.isRunning) {
                 engine.renderPixels()
-                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                publishEnginePixelsLocked()
             }
         }
         if (!_uiState.value.isRunning) {
-            renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
             renderFrameTick.longValue = renderFrameTick.longValue + 1L
         }
         _uiState.update {
@@ -1003,9 +1040,8 @@ class FluidesViewModel(
         synchronized(engineLock) {
             engine.clear()
             engine.renderPixels()
-            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+            publishEnginePixelsLocked()
         }
-        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
@@ -1590,10 +1626,10 @@ class FluidesViewModel(
         }
 
         synchronized(engineLock) {
+            engine.markAllRowsDirty()
             engine.renderPixels()
-            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+            publishEnginePixelsLocked()
         }
-        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         renderFrameTick.longValue = renderFrameTick.longValue + 1L
 
         _uiState.update {
@@ -1624,9 +1660,8 @@ class FluidesViewModel(
         BlockConfigRegistry.updateConcreteColor(getApplication(), baseColor)
         synchronized(engineLock) {
             engine.renderPixels()
-            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+            publishEnginePixelsLocked()
         }
-        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
@@ -1645,9 +1680,8 @@ class FluidesViewModel(
         BlockConfigRegistry.resetConcreteColor(getApplication())
         synchronized(engineLock) {
             engine.renderPixels()
-            System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+            publishEnginePixelsLocked()
         }
-        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
@@ -2481,7 +2515,7 @@ class FluidesViewModel(
                     engine.clear()
                 }
                 engine.renderPixels()
-                System.arraycopy(engine.pixelBuffer, 0, pixelCopy, 0, engine.renderSize)
+                publishEnginePixelsLocked()
                 EngineStatsSnapshot(
                     activeParticles = engine.activeParticleCount,
                     liquidParticles = engine.liquidParticleCount,
@@ -2492,7 +2526,6 @@ class FluidesViewModel(
         }
         pourHideJob?.cancel()
         autoPourJob?.cancel()
-        renderBitmap.setPixels(pixelCopy, 0, engine.renderWidth, 0, 0, engine.renderWidth, engine.renderHeight)
         renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(

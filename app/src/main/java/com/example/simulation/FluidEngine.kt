@@ -88,6 +88,8 @@ class FluidEngine(
     private val cellColorBuffer = IntArray(size)
     private val rowHasMover = BooleanArray(height) { true }
     private val rowHasContent = BooleanArray(height) { true }
+    private val rowHasThermo = BooleanArray(height) { true }
+    private val rowHasLiquid = BooleanArray(height) { false }
     val pixelBuffer = IntArray(renderSize)
 
     // Zero-allocation transient sub-pixel visual particle pool (rendered at 2x resolution)
@@ -114,7 +116,10 @@ class FluidEngine(
     private val matBaseColor = IntArray(128)
     private val matAccentColor = IntArray(128)
     private val matBrightAccentColor = IntArray(128)
+    private val matInteriorLiquidColor = IntArray(128)
     private val matDefaultTemp = FloatArray(128) { 22f }
+    private val matCalmMinTemp = FloatArray(128) { -270f }
+    private val matCalmMaxTemp = FloatArray(128) { 3190f }
     private val matHasFlash = BooleanArray(128)
     private val matFlashPt = FloatArray(128)
     private val matAutoIgn = FloatArray(128)
@@ -131,8 +136,10 @@ class FluidEngine(
     private val matBoilPt = FloatArray(128)
     private val matIsThermalSpecial = BooleanArray(128)
     private val matIsCraftPowder = BooleanArray(128)
+    private val matMisciblePair = BooleanArray(128 * 128)
 
     var ambientTempC: Float = 22f
+    private var prevAmbientTempC: Float = 22f
     var gravityScale: Float = 1.0f
     var gravityX: Float = 0.0f
     var gravityY: Float = 1.0f
@@ -150,9 +157,13 @@ class FluidEngine(
     private var tickCounter = 1
     private var shockwavesThisTick = 0
     private var sawLiquidThisTick = true
+    private var tapLikelyPresent = true
+    private var hasAnyActiveThermoRow = true
+
+    fun hasRenderActivity(): Boolean = hasAnyActiveThermoRow || activeFxParticleCount > 0 || thermalVision
 
     private class FastRng(var state: Int = 0x6D2B79F5) {
-        inline fun nextFloat(): Float {
+        fun nextFloat(): Float {
             var x = state
             x = x xor (x shl 13)
             x = x xor (x ushr 17)
@@ -161,7 +172,7 @@ class FluidEngine(
             state = x
             return (x ushr 8) * (1.0f / 16777216.0f)
         }
-        inline fun nextBoolean(): Boolean {
+        fun nextBoolean(): Boolean {
             var x = state
             x = x xor (x shl 13)
             x = x xor (x ushr 17)
@@ -170,7 +181,7 @@ class FluidEngine(
             state = x
             return (x and 1) == 0
         }
-        inline fun nextInt(bound: Int): Int {
+        fun nextInt(bound: Int): Int {
             if (bound <= 1) return 0
             var x = state
             x = x xor (x shl 13)
@@ -180,7 +191,7 @@ class FluidEngine(
             state = x
             return (x ushr 1) % bound
         }
-        inline fun nextInt(from: Int, until: Int): Int {
+        fun nextInt(from: Int, until: Int): Int {
             if (from >= until) return from
             val range = until - from
             return from + nextInt(range)
@@ -227,7 +238,7 @@ class FluidEngine(
                 matFreezePt[idInt] = 0f
                 matHasBoilPt[idInt] = false
                 matBoilPt[idInt] = 0f
-                matIsThermalSpecial[idInt] = false
+                matIsThermalSpecial[idInt] = idInt == (MaterialType.EMPTY.id.toInt() and 0x7F)
                 matIsCraftPowder[idInt] = false
                 continue
             }
@@ -242,6 +253,7 @@ class FluidEngine(
             matBaseColor[idInt] = bc
             matAccentColor[idInt] = ac
             matBrightAccentColor[idInt] = ColorPaletteHelper.brighten(ac)
+            matInteriorLiquidColor[idInt] = lerpColor(bc, 0xFF000000.toInt(), 0.10f)
             matDefaultTemp[idInt] = MaterialCatalog.defaultTempC(id)
             val fp = MaterialCatalog.flashPointC(id)
             val ai = MaterialCatalog.autoIgnitionC(id)
@@ -262,6 +274,39 @@ class FluidEngine(
             matHasBoilPt[idInt] = bp != null
             matBoilPt[idInt] = bp ?: 0f
 
+            var calmMin = if (fr != null) fr + 4f else -270f
+            var calmMax = 3190f
+            if (bp != null) calmMax = min(calmMax, bp - 5f)
+            if (fp != null) calmMax = min(calmMax, min(fp, matAutoIgn[idInt]) - 12f)
+            when (id) {
+                MaterialType.WATER.id -> {
+                    calmMin = max(calmMin, 3f)
+                    calmMax = min(calmMax, 92f)
+                }
+                MaterialType.HEAVY_BRINE.id -> {
+                    calmMin = max(calmMin, -18f)
+                    calmMax = min(calmMax, 102f)
+                }
+                MaterialType.SOLID_GALLIUM.id -> calmMax = min(calmMax, 25f)
+                MaterialType.LIQUID_GALLIUM.id -> calmMin = max(calmMin, 31f)
+                MaterialType.PARAFFIN_WAX.id -> calmMax = min(calmMax, 50f)
+                MaterialType.TIN.id -> calmMax = min(calmMax, 222f)
+                MaterialType.LEAD.id -> calmMax = min(calmMax, 315f)
+                MaterialType.SOLID_ALUMINUM.id, MaterialType.ALUMINUM_DUST.id -> calmMax = min(calmMax, 640f)
+                MaterialType.SOLID_GOLD.id -> calmMax = min(calmMax, 1045f)
+                MaterialType.COPPER_WALL.id -> calmMax = min(calmMax, 1065f)
+                MaterialType.BASALT.id -> calmMax = min(calmMax, 1260f)
+                MaterialType.STEEL.id -> calmMax = min(calmMax, 1350f)
+                MaterialType.SAND.id -> calmMax = min(calmMax, 1430f)
+                MaterialType.BRICK.id -> calmMax = min(calmMax, 1500f)
+                MaterialType.CONCRETE.id, MaterialType.OBSIDIAN.id -> calmMax = min(calmMax, 1630f)
+                MaterialType.SOLID_TITANIUM.id, MaterialType.TITANIUM_POWDER.id -> calmMax = min(calmMax, 1650f)
+                MaterialType.GLASS.id -> calmMax = min(calmMax, 1830f)
+                MaterialType.CERAMIC.id -> calmMax = min(calmMax, 2480f)
+            }
+            matCalmMinTemp[idInt] = calmMin
+            matCalmMaxTemp[idInt] = calmMax
+
             matIsCraftPowder[idInt] = id == MaterialType.OXIDISER_SALT.id ||
                 id == MaterialType.CHARCOAL_DUST.id || id == MaterialType.SULFUR_POWDER.id ||
                 id == MaterialType.ALUMINUM_DUST.id || id == MaterialType.MAGNESIUM_GRAIN.id ||
@@ -269,7 +314,8 @@ class FluidEngine(
                 id == MaterialType.COPPER_SALT.id || id == MaterialType.STRONTIUM_SALT.id ||
                 id == MaterialType.TITANIUM_POWDER.id || id == MaterialType.IRON_FILINGS.id
 
-            matIsThermalSpecial[idInt] = phaseO == PhaseState.GAS.ordinal ||
+            matIsThermalSpecial[idInt] = phaseO == PhaseState.EMPTY.ordinal ||
+                phaseO == PhaseState.GAS.ordinal ||
                 id == MaterialType.TORCH.id || id == MaterialType.LAVA.id ||
                 id == MaterialType.URANIUM.id || id == MaterialType.PLUTONIUM.id ||
                 id == MaterialType.RADIUM.id || id == MaterialType.PHOSPHORUS.id ||
@@ -289,25 +335,56 @@ class FluidEngine(
                 id == MaterialType.NITRIC_ACID.id || id == MaterialType.SULFURIC_ACID.id ||
                 id == MaterialType.HYDROCHLORIC_ACID.id || id == MaterialType.CITRIC_ACID.id
         }
-    }
-
-    private fun fastAreMiscible(id1: Byte, id2: Byte): Boolean {
-        if (id1 == id2) return false
-        val i1 = id1.toInt() and 0x7F
-        val i2 = id2.toInt() and 0x7F
-        val liquidOrd = PhaseState.LIQUID.ordinal
-        if (matPhaseOrd[i1] != liquidOrd || matPhaseOrd[i2] != liquidOrd) return false
-        val m1 = matMiscOrd[i1]
-        val m2 = matMiscOrd[i2]
         val noneOrd = MiscibilityGroup.NONE.ordinal
-        if (m1 == noneOrd || m2 == noneOrd) return false
-        if (m1 == m2) return true
         val amphOrd = MiscibilityGroup.AMPHIPHILIC.ordinal
         val hcOrd = MiscibilityGroup.HYDROCARBON.ordinal
         val aqOrd = MiscibilityGroup.AQUEOUS.ordinal
-        if (m1 == amphOrd && (m2 == hcOrd || m2 == aqOrd)) return true
-        if (m2 == amphOrd && (m1 == hcOrd || m1 == aqOrd)) return true
-        return false
+        matMisciblePair.fill(false)
+        for (i1 in 0 until 128) {
+            if (matPhaseOrd[i1] != liquidOrd) continue
+            val m1 = matMiscOrd[i1]
+            if (m1 == noneOrd) continue
+            val rowOff = i1 shl 7
+            for (i2 in 0 until 128) {
+                if (i1 == i2 || matPhaseOrd[i2] != liquidOrd) continue
+                val m2 = matMiscOrd[i2]
+                if (m2 == noneOrd) continue
+                if (m1 == m2 ||
+                    (m1 == amphOrd && (m2 == hcOrd || m2 == aqOrd)) ||
+                    (m2 == amphOrd && (m1 == hcOrd || m1 == aqOrd))
+                ) {
+                    matMisciblePair[rowOff or i2] = true
+                }
+            }
+        }
+    }
+
+    private fun fastAreMiscible(id1: Byte, id2: Byte): Boolean =
+        id1 != id2 && matMisciblePair[((id1.toInt() and 0x7F) shl 7) or (id2.toInt() and 0x7F)]
+
+    private fun markRowNeighborhoodDirty(y: Int) {
+        if (y in 0 until height) {
+            rowHasThermo[y] = true
+            rowHasMover[y] = true
+        }
+        if (y > 0) {
+            rowHasThermo[y - 1] = true
+            rowHasMover[y - 1] = true
+        }
+        if (y + 1 < height) {
+            rowHasThermo[y + 1] = true
+            rowHasMover[y + 1] = true
+        }
+        hasAnyActiveThermoRow = true
+    }
+
+    fun markAllRowsDirty() {
+        rowHasMover.fill(true)
+        rowHasContent.fill(true)
+        rowHasThermo.fill(true)
+        rowHasLiquid.fill(true)
+        hasAnyActiveThermoRow = true
+        tapLikelyPresent = true
     }
 
     fun clear() {
@@ -325,6 +402,11 @@ class FluidEngine(
         stampedTick.fill(0)
         rowHasMover.fill(false)
         rowHasContent.fill(false)
+        rowHasThermo.fill(false)
+        rowHasLiquid.fill(false)
+        hasAnyActiveThermoRow = false
+        tapLikelyPresent = false
+        prevAmbientTempC = ambientTempC
         fxLife.fill(0f)
         fxCursor = 0
         activeFxParticleCount = 0
@@ -341,8 +423,7 @@ class FluidEngine(
     ) {
         ensureMaterialCache()
         clear()
-        rowHasMover.fill(true)
-        rowHasContent.fill(true)
+        markAllRowsDirty()
         val count = min(size, loadedTypes.size)
         System.arraycopy(loadedTypes, 0, types, 0, count)
         System.arraycopy(loadedTemps, 0, temps, 0, count)
@@ -385,8 +466,7 @@ class FluidEngine(
 
     fun restoreFullState(state: FullEngineState) {
         clear()
-        rowHasMover.fill(true)
-        rowHasContent.fill(true)
+        markAllRowsDirty()
         ambientTempC = state.ambientTempC
         gravityScale = state.gravityScale
         gravityX = state.gravityX
@@ -492,6 +572,7 @@ class FluidEngine(
         for (dy in -maxR..maxR) {
             val y = centerY + dy
             if (y !in 0 until height) continue
+            markRowNeighborhoodDirty(y)
             for (dx in -maxR..maxR) {
                 val x = centerX + dx
                 if (x !in 0 until width) continue
@@ -584,6 +665,7 @@ class FluidEngine(
                                     vy[idx] = if (matPhaseO == liqOrd || matPhaseO == powOrd) downDy * 0.65f else 0f
                                     fracX[idx] = 0f
                                     fracY[idx] = 0f
+                                    if (matPhaseO == liqOrd) rowHasLiquid[y] = true
                                 }
                             }
                         }
@@ -720,6 +802,8 @@ class FluidEngine(
                     val changed = existingId != MaterialType.TAP.id || life[idx] != dispenseMaterialId
                     if (canPlace && changed) {
                         addedCount++
+                        tapLikelyPresent = true
+                        markRowNeighborhoodDirty(y)
                         types[idx] = MaterialType.TAP.id
                         life[idx] = dispenseMaterialId
                         temps[idx] = defTemp
@@ -814,6 +898,8 @@ class FluidEngine(
         vy[idx] = initVy
         fracX[idx] = 0f
         fracY[idx] = 0f
+        markRowNeighborhoodDirty(y)
+        if (matPhaseOrd[materialId.toInt() and 0x7F] == PhaseState.LIQUID.ordinal) rowHasLiquid[y] = true
         return true
     }
 
@@ -1037,8 +1123,14 @@ class FluidEngine(
         )
     }
 
+    fun refreshStats() = recomputeStats()
+
     fun step(computeStats: Boolean = true) {
         ensureMaterialCache()
+        if (ambientTempC != prevAmbientTempC) {
+            prevAmbientTempC = ambientTempC
+            markAllRowsDirty()
+        }
         tickCounter++
         shockwavesThisTick = 0
         if (tickCounter == Int.MAX_VALUE) {
@@ -1046,7 +1138,9 @@ class FluidEngine(
             stampedTick.fill(0)
         }
 
-        stepTaps()
+        if (tapLikelyPresent || size <= 4096) {
+            stepTaps()
+        }
         stepThermodynamics()
         stepFluidKinematics()
         if (sawLiquidThisTick) {
@@ -1067,7 +1161,11 @@ class FluidEngine(
                 break
             }
         }
-        if (firstTap < 0) return
+        if (firstTap < 0) {
+            tapLikelyPresent = false
+            return
+        }
+        tapLikelyPresent = true
 
         val w = width
         val h = height
@@ -1152,6 +1250,8 @@ class FluidEngine(
         vy[outIdx] = initVy
         fracX[outIdx] = 0f
         fracY[outIdx] = 0f
+        markRowNeighborhoodDirty(outIdx / width)
+        if (matPhaseOrd[dInt] == PhaseState.LIQUID.ordinal) rowHasLiquid[outIdx / width] = true
     }
 
     private fun clearCell(idx: Int) {
@@ -1191,14 +1291,20 @@ class FluidEngine(
         val perpX = if (upDy != 0) 1 else 0
         val perpY = if (upDx != 0) 1 else 0
 
+        val skipCleanRows = size > 4096
+        var anyThermoRow = false
+        val tapId = MaterialType.TAP.id
         rowHasMover.fill(false)
         for (y in 0 until h) {
+            if (skipCleanRows && !rowHasThermo[y]) continue
             val rowOffset = y * w
             val inCoolZone = when {
                 !hasGrav -> (y < h / 4 || y > 3 * h / 4 || xEdgeCool(0, w))
                 abs(upDy) >= abs(upDx) -> if (upDy < 0) y < h / 3 else y > (2 * h) / 3
                 else -> false
             }
+            var rowAnyNonEmpty = false
+            var rowAnyNonAmbTemp = false
             for (x in 0 until w) {
                 val idx = rowOffset + x
                 val matId = types[idx]
@@ -1208,10 +1314,15 @@ class FluidEngine(
                     val diff = amb - temp
                     if (abs(diff) > 0.01f) {
                         temps[idx] = temp + diff * 0.06f
+                        rowAnyNonAmbTemp = true
+                    } else if (temp != amb) {
+                        temps[idx] = amb
                     }
                     continue
                 }
 
+                rowAnyNonEmpty = true
+                if (matId == tapId) tapLikelyPresent = true
                 val matIdInt = matId.toInt() and 0x7F
                 val matPhaseO = matPhaseOrd[matIdInt]
                 if (matPhaseO != solidOrd) {
@@ -1225,18 +1336,27 @@ class FluidEngine(
                     rowHasMover[y] = true
                     if (y + 1 < h) rowHasMover[y + 1] = true
                 }
-                // Lossless calm-interior skip: uniform non-special room-temp cells cannot melt, freeze, boil, ignite, or craft
+                // Lossless calm-interior skip: uniform non-special cells & calm non-special boundaries safely away from phase/ignition thresholds cannot react
                 if (!burning[idx] && x in 1 until w - 1 && y in 1 until h - 1 &&
-                    !matIsThermalSpecial[matIdInt] && temp in 2f..28f
+                    !matIsThermalSpecial[matIdInt] &&
+                    (!doCraftPass || matPhaseO != powOrd || !matIsCraftPowder[matIdInt]) &&
+                    temp >= matCalmMinTemp[matIdInt] && temp <= matCalmMaxTemp[matIdInt]
                 ) {
                     val lt = idx - 1
                     val rt = idx + 1
                     val up = idx - w
                     val dn = idx + w
-                    if (types[lt] == matId && types[rt] == matId && types[up] == matId && types[dn] == matId &&
+                    val ltInt = types[lt].toInt() and 0x7F
+                    val rtInt = types[rt].toInt() and 0x7F
+                    val upInt = types[up].toInt() and 0x7F
+                    val dnInt = types[dn].toInt() and 0x7F
+                    if (!matIsThermalSpecial[ltInt] && !matIsThermalSpecial[rtInt] &&
+                        !matIsThermalSpecial[upInt] && !matIsThermalSpecial[dnInt] &&
+                        !matIsOxidizer[ltInt] && !matIsOxidizer[rtInt] &&
+                        !matIsOxidizer[upInt] && !matIsOxidizer[dnInt] &&
                         !burning[lt] && !burning[rt] && !burning[up] && !burning[dn] &&
-                        abs(temps[lt] - temp) < 0.30f && abs(temps[rt] - temp) < 0.30f &&
-                        abs(temps[up] - temp) < 0.30f && abs(temps[dn] - temp) < 0.30f
+                        abs(temps[lt] - temp) < 0.25f && abs(temps[rt] - temp) < 0.25f &&
+                        abs(temps[up] - temp) < 0.25f && abs(temps[dn] - temp) < 0.25f
                     ) {
                         val diff = amb - temp
                         if (abs(diff) > 0.01f) {
@@ -2865,7 +2985,17 @@ class FluidEngine(
                     }
                 }
             }
+            if (rowAnyNonEmpty) {
+                markRowNeighborhoodDirty(y)
+                anyThermoRow = true
+            } else if (rowAnyNonAmbTemp) {
+                rowHasThermo[y] = true
+                anyThermoRow = true
+            } else {
+                rowHasThermo[y] = false
+            }
         }
+        hasAnyActiveThermoRow = anyThermoRow
     }
 
     private fun isAbsorbableLiquid(id: Byte, cellTemp: Float): Boolean {
@@ -3114,8 +3244,8 @@ class FluidEngine(
 
         val rate = when (acidId) {
             MaterialType.HYDROCHLORIC_ACID.id -> when {
-                nId == MaterialType.SOLID_ALUMINUM.id || nId == MaterialType.ALUMINUM_DUST.id || nId == MaterialType.MAGNESIUM_GRAIN.id -> 0.032f
-                isReactiveMetal -> 0.024f
+                nId == MaterialType.SOLID_ALUMINUM.id || nId == MaterialType.ALUMINUM_DUST.id || nId == MaterialType.MAGNESIUM_GRAIN.id -> 0.058f
+                isReactiveMetal -> 0.028f
                 isCopper || nId == MaterialType.CONCRETE.id -> 0.004f
                 else -> 0f
             }
@@ -3132,8 +3262,8 @@ class FluidEngine(
                 else -> 0f
             }
             MaterialType.CITRIC_ACID.id -> when {
-                nId == MaterialType.MAGNESIUM_GRAIN.id || nId == MaterialType.ALUMINUM_DUST.id || nId == MaterialType.SOLID_ALUMINUM.id -> 0.0018f
-                isReactiveMetal -> 0.0009f
+                nId == MaterialType.MAGNESIUM_GRAIN.id || nId == MaterialType.ALUMINUM_DUST.id || nId == MaterialType.SOLID_ALUMINUM.id -> 0.0010f
+                isReactiveMetal -> 0.0007f
                 else -> 0f
             }
             else -> 0f
@@ -3437,6 +3567,7 @@ class FluidEngine(
         for (dy in -radius..radius) {
             val ny = cy + dy
             if (ny !in 0 until h) continue
+            markRowNeighborhoodDirty(ny)
             val row = ny * w
             for (dx in -radius..radius) {
                 if (dx == 0 && dy == 0) continue
@@ -3542,6 +3673,7 @@ class FluidEngine(
         for (dy in -radius..radius) {
             val ny = cy + dy
             if (ny !in 0 until h) continue
+            markRowNeighborhoodDirty(ny)
             val row = ny * w
             for (dx in -radius..radius) {
                 if (dx == 0 && dy == 0) continue
@@ -3701,6 +3833,7 @@ class FluidEngine(
         val calmDown = abs(gx) <= 0.05f && gy >= 0.85f
         val yRange = if (scanVerticalDown) (h - 1 downTo 0) else (0 until h)
         var sawLiquid = false
+        rowHasLiquid.fill(false)
         for (y in yRange) {
             if (!rowHasMover[y]) continue
             val alternate = ((y + tickCounter) and 1) == 0
@@ -3721,32 +3854,42 @@ class FluidEngine(
                 when (phaseO) {
                     liqOrd -> {
                         sawLiquid = true
-                        if (calmDown && x in 1 until w - 1 && y in 1 until h - 1 &&
+                        rowHasLiquid[y] = true
+                        if (calmDown && x in 1 until w - 1 && y >= 1 &&
                             abs(vx[idx]) < 0.06f && abs(vy[idx]) < 0.06f && !burning[idx]
                         ) {
-                            val belowIdx = idx + w
                             val upIdx = idx - w
                             val ltIdx = idx - 1
                             val rtIdx = idx + 1
-                            val bId = types[belowIdx]
                             val uId = types[upIdx]
                             val lId = types[ltIdx]
                             val rId = types[rtIdx]
-                            val bPhase = matPhaseOrd[bId.toInt() and 0x7F]
                             val uPhase = matPhaseOrd[uId.toInt() and 0x7F]
                             val lPhase = matPhaseOrd[lId.toInt() and 0x7F]
                             val rPhase = matPhaseOrd[rId.toInt() and 0x7F]
-                            val dlIdx = belowIdx - 1
-                            val drIdx = belowIdx + 1
-                            val dlPhase = matPhaseOrd[types[dlIdx].toInt() and 0x7F]
-                            val drPhase = matPhaseOrd[types[drIdx].toInt() and 0x7F]
 
-                            val surrounded = (bPhase == solidOrd || bPhase == powOrd || (bPhase == liqOrd && !burning[belowIdx] && abs(matDensity[bId.toInt() and 0x7F] - matDensity[matId.toInt() and 0x7F]) < 0.03f)) &&
+                            val bottomSupported: Boolean
+                            val diagSupported: Boolean
+                            if (y == h - 1) {
+                                bottomSupported = true
+                                diagSupported = true
+                            } else {
+                                val belowIdx = idx + w
+                                val bId = types[belowIdx]
+                                val bPhase = matPhaseOrd[bId.toInt() and 0x7F]
+                                val dlPhase = matPhaseOrd[types[belowIdx - 1].toInt() and 0x7F]
+                                val drPhase = matPhaseOrd[types[belowIdx + 1].toInt() and 0x7F]
+                                bottomSupported = (bPhase == solidOrd || (bPhase == liqOrd && !burning[belowIdx] &&
+                                    bId != MaterialType.MOLTEN_METAL.id && matId != MaterialType.MOLTEN_METAL.id &&
+                                    matDensity[bId.toInt() and 0x7F] >= matDensity[matId.toInt() and 0x7F] - 0.03f))
+                                diagSupported = (dlPhase == solidOrd || dlPhase == powOrd || dlPhase == liqOrd) &&
+                                    (drPhase == solidOrd || drPhase == powOrd || drPhase == liqOrd)
+                            }
+
+                            val surrounded = bottomSupported && diagSupported &&
                                 (uPhase == liqOrd && !burning[upIdx]) &&
                                 (lPhase == solidOrd || (lPhase == liqOrd && !burning[ltIdx])) &&
-                                (rPhase == solidOrd || (rPhase == liqOrd && !burning[rtIdx])) &&
-                                (dlPhase == solidOrd || dlPhase == powOrd || dlPhase == liqOrd) &&
-                                (drPhase == solidOrd || drPhase == powOrd || drPhase == liqOrd)
+                                (rPhase == solidOrd || (rPhase == liqOrd && !burning[rtIdx]))
 
                             if (surrounded) {
                                 vx[idx] = 0f
@@ -4336,7 +4479,7 @@ class FluidEngine(
         val diagY1 = curY + d1y
         if (diagX1 in 0 until width && diagY1 in 0 until height) {
             val diagIdx = diagY1 * width + diagX1
-            if (canDisplaceLiquid(curIdx, matId, diagIdx)) {
+            if (types[diagIdx] != matId && canDisplaceLiquid(curIdx, matId, diagIdx)) {
                 vx[curIdx] = (vx[curIdx] + d1x * diagKick * viscDamp).coerceIn(-3.4f, 3.4f)
                 vy[curIdx] = (vy[curIdx] + d1y * diagKick * viscDamp).coerceIn(-3.4f, 3.4f)
                 swapCells(curIdx, diagIdx)
@@ -4347,7 +4490,7 @@ class FluidEngine(
         val diagY2 = curY + d2y
         if (diagX2 in 0 until width && diagY2 in 0 until height) {
             val diagIdx = diagY2 * width + diagX2
-            if (canDisplaceLiquid(curIdx, matId, diagIdx)) {
+            if (types[diagIdx] != matId && canDisplaceLiquid(curIdx, matId, diagIdx)) {
                 vx[curIdx] = (vx[curIdx] + d2x * diagKick * viscDamp).coerceIn(-3.4f, 3.4f)
                 vy[curIdx] = (vy[curIdx] + d2y * diagKick * viscDamp).coerceIn(-3.4f, 3.4f)
                 swapCells(curIdx, diagIdx)
@@ -4356,23 +4499,32 @@ class FluidEngine(
         }
 
         val baseScan = when (visc) {
-            1 -> 12
-            2 -> 9
-            3 -> 7
-            4, 5 -> 5
-            6, 7 -> 4
+            1 -> 8
+            2 -> 6
+            3 -> 5
+            4, 5 -> 4
             else -> 3
         }
 
         val emptyId = MaterialType.EMPTY.id
         if (abs(gy) >= abs(gx)) {
             val downStep = if (gy >= 0f) 1 else -1
-            val belowCurPhaseO = if ((curY + downStep) in 0 until height) {
-                matPhaseOrd[types[(curY + downStep) * width + curX].toInt() and 0x7F]
+            val downY = curY + downStep
+            val belowCurPhaseO = if (downY in 0 until height) {
+                matPhaseOrd[types[downY * width + curX].toInt() and 0x7F]
             } else solidOrd
             val hasLiquidBelow = belowCurPhaseO == liqOrd
             val upY = curY - downStep
             val hasLiquidAbove = upY in 0 until height && matPhaseOrd[types[upY * width + curX].toInt() and 0x7F] == liqOrd
+            if (hasLiquidAbove && hasLiquidBelow && curX in 1 until width - 1) {
+                val ltPhaseO = matPhaseOrd[types[curIdx - 1].toInt() and 0x7F]
+                val rtPhaseO = matPhaseOrd[types[curIdx + 1].toInt() and 0x7F]
+                if (ltPhaseO != PhaseState.EMPTY.ordinal && ltPhaseO != gasOrd &&
+                    rtPhaseO != PhaseState.EMPTY.ordinal && rtPhaseO != gasOrd
+                ) {
+                    return
+                }
+            }
             val firstDir = if (abs(vx[curIdx]) > 0.12f) {
                 if (vx[curIdx] > 0f) 1 else -1
             } else {
@@ -4388,8 +4540,9 @@ class FluidEngine(
                     val checkId = types[checkIdx]
                     val checkPhaseO = matPhaseOrd[checkId.toInt() and 0x7F]
                     if (checkId == emptyId || checkPhaseO == gasOrd) {
-                        val dropOpen = (curY + downStep) in 0 until height &&
-                            canDisplaceLiquid(curIdx, matId, (curY + downStep) * width + tx)
+                        val dropOpen = downY in 0 until height &&
+                            types[downY * width + tx] != matId &&
+                            canDisplaceLiquid(curIdx, matId, downY * width + tx)
                         if (d == 1 || dropOpen || hasLiquidBelow || hasLiquidAbove) {
                             vx[curIdx] = (vx[curIdx] + scanDir * 0.42f * viscDamp).coerceIn(-3.2f, 3.2f)
                             swapCells(curIdx, checkIdx)
@@ -4398,9 +4551,9 @@ class FluidEngine(
                         break
                     } else if (checkPhaseO == solidOrd || checkPhaseO == powOrd) {
                         break
-                    } else if (checkPhaseO == liqOrd && (curY + downStep) in 0 until height) {
-                        val dropIdx = (curY + downStep) * width + tx
-                        if (canDisplaceLiquid(curIdx, matId, dropIdx)) {
+                    } else if (d > 1 && checkPhaseO == liqOrd && downY in 0 until height) {
+                        val dropIdx = downY * width + tx
+                        if (types[dropIdx] != matId && canDisplaceLiquid(curIdx, matId, dropIdx)) {
                             vx[curIdx] = (vx[curIdx] + scanDir * 0.42f * viscDamp).coerceIn(-3.2f, 3.2f)
                             swapCells(curIdx, dropIdx)
                             return
@@ -4410,12 +4563,21 @@ class FluidEngine(
             }
         } else {
             val sideStep = if (gx >= 0f) 1 else -1
-            val besideCurPhaseO = if ((curX + sideStep) in 0 until width) {
-                matPhaseOrd[types[curY * width + (curX + sideStep)].toInt() and 0x7F]
+            val sideX = curX + sideStep
+            val besideCurPhaseO = if (sideX in 0 until width) {
+                matPhaseOrd[types[curY * width + sideX].toInt() and 0x7F]
             } else solidOrd
             val hasLiquidBelow = besideCurPhaseO == liqOrd
             val oppX = curX - sideStep
             val hasLiquidAbove = oppX in 0 until width && matPhaseOrd[types[curY * width + oppX].toInt() and 0x7F] == liqOrd
+            if (hasLiquidAbove && hasLiquidBelow && sideX in 0 until width && curY in 1 until height - 1) {
+                if (types[curIdx - width] == matId && types[curIdx + width] == matId &&
+                    types[curY * width + sideX] == matId &&
+                    types[(curY - 1) * width + sideX] == matId && types[(curY + 1) * width + sideX] == matId
+                ) {
+                    return
+                }
+            }
             val firstDir = if (abs(vy[curIdx]) > 0.12f) {
                 if (vy[curIdx] > 0f) 1 else -1
             } else {
@@ -4431,8 +4593,9 @@ class FluidEngine(
                     val checkId = types[checkIdx]
                     val checkPhaseO = matPhaseOrd[checkId.toInt() and 0x7F]
                     if (checkId == emptyId || checkPhaseO == gasOrd) {
-                        val dropOpen = (curX + sideStep) in 0 until width &&
-                            canDisplaceLiquid(curIdx, matId, ty * width + (curX + sideStep))
+                        val dropOpen = sideX in 0 until width &&
+                            types[ty * width + sideX] != matId &&
+                            canDisplaceLiquid(curIdx, matId, ty * width + sideX)
                         if (d == 1 || dropOpen || hasLiquidBelow || hasLiquidAbove) {
                             vy[curIdx] = (vy[curIdx] + scanDir * 0.42f * viscDamp).coerceIn(-3.2f, 3.2f)
                             swapCells(curIdx, checkIdx)
@@ -4441,9 +4604,9 @@ class FluidEngine(
                         break
                     } else if (checkPhaseO == solidOrd || checkPhaseO == powOrd) {
                         break
-                    } else if (checkPhaseO == liqOrd && (curX + sideStep) in 0 until width) {
-                        val dropIdx = ty * width + (curX + sideStep)
-                        if (canDisplaceLiquid(curIdx, matId, dropIdx)) {
+                    } else if (checkPhaseO == liqOrd && sideX in 0 until width) {
+                        val dropIdx = ty * width + sideX
+                        if (types[dropIdx] != matId && canDisplaceLiquid(curIdx, matId, dropIdx)) {
                             vy[curIdx] = (vy[curIdx] + scanDir * 0.42f * viscDamp).coerceIn(-3.2f, 3.2f)
                             swapCells(curIdx, dropIdx)
                             return
@@ -4471,7 +4634,9 @@ class FluidEngine(
         val gasOrd = PhaseState.GAS.ordinal
 
         val noneMiscOrd = MiscibilityGroup.NONE.ordinal
+        val skipEmptyLiquidRows = size > 4096
         for (y in 1 until h - 1) {
+            if (skipEmptyLiquidRows && !rowHasLiquid[y]) continue
             val row = y * w
             for (x in 1 until w - 1) {
                 val idx = row + x
@@ -4488,19 +4653,36 @@ class FluidEngine(
                 val ltId = types[ltIdx]
                 val rtId = types[rtIdx]
 
-                // Ultra-fast skip for settled uniform interior pool cells
-                if (belowId == matId && upId == matId && ltId == matId && rtId == matId &&
-                    abs(temps[idx] - temps[upIdx]) < 6f &&
-                    abs(vx[idx]) < 0.05f && abs(vy[idx]) < 0.05f &&
-                    abs(vx[ltIdx]) < 0.05f && abs(vx[rtIdx]) < 0.05f &&
-                    abs(vy[ltIdx]) < 0.05f && abs(vy[rtIdx]) < 0.05f
-                ) {
-                    vx[idx] = 0f
-                    vy[idx] = 0f
-                    continue
+                // Ultra-fast skip / wave-only path for uniform interior pool cells
+                if (belowId == matId && upId == matId && ltId == matId && rtId == matId && !burning[idx]) {
+                    val tempDiff = temps[idx] - temps[upIdx]
+                    if (abs(tempDiff) < 6f) {
+                        if (abs(vx[idx]) < 0.06f && abs(vy[idx]) < 0.06f &&
+                            abs(vx[ltIdx]) < 0.05f && abs(vx[rtIdx]) < 0.05f &&
+                            abs(vy[ltIdx]) < 0.05f && abs(vy[rtIdx]) < 0.05f
+                        ) {
+                            vx[idx] = 0f
+                            vy[idx] = 0f
+                            continue
+                        }
+                        if (x in 2 until w - 2 && y in 2 until h - 2) {
+                            if (gravVert) {
+                                vx[idx] = (vx[idx] * 0.64f + (vx[ltIdx] + vx[rtIdx]) * 0.16f).coerceIn(-3.4f, 3.4f)
+                            } else {
+                                vy[idx] = (vy[idx] * 0.64f + (vy[ltIdx] + vy[rtIdx]) * 0.16f).coerceIn(-3.4f, 3.4f)
+                            }
+                            val damp = (0.90f - matViscosity[matIdInt] * 0.018f).coerceIn(0.62f, 0.90f)
+                            vx[idx] *= damp
+                            vy[idx] *= damp
+                            if (abs(vx[idx]) < 0.055f) vx[idx] = 0f
+                            if (abs(vy[idx]) < 0.055f) vy[idx] = 0f
+                        }
+                        continue
+                    }
                 }
 
-                val mDens = effectiveCellDensity(idx, matId)
+                val moltenId = MaterialType.MOLTEN_METAL.id
+                val mDens = if (matId == moltenId) effectiveCellDensity(idx, matId) else matDensity[matIdInt]
                 val mVisc = matViscosity[matIdInt]
                 val belowIdInt = belowId.toInt() and 0x7F
                 val belowPhaseO = matPhaseOrd[belowIdInt]
@@ -4516,14 +4698,16 @@ class FluidEngine(
                     }
                     // 2. Settled heavy liquid sinks beneath lighter liquid reliably even at rest
                     if (belowPhaseO == liqOrd && !burning[belowIdx]) {
-                        val bDens = effectiveCellDensity(belowIdx, belowId)
-                        val miscible = fastAreMiscible(matId, belowId)
-                        val thresh = if (miscible) 0.06f else 0.02f
-                        if (mDens > bDens + thresh) {
-                            val sinkChance = ((mDens - bDens) * 0.55f / mVisc).coerceIn(0.22f, 0.85f)
-                            if (rng.nextFloat() < sinkChance) {
-                                swapCells(idx, belowIdx)
-                                continue
+                        val bDens = if (belowId == moltenId) effectiveCellDensity(belowIdx, belowId) else matDensity[belowIdInt]
+                        if (mDens > bDens + 0.02f) {
+                            val miscible = fastAreMiscible(matId, belowId)
+                            val thresh = if (miscible) 0.06f else 0.02f
+                            if (mDens > bDens + thresh) {
+                                val sinkChance = ((mDens - bDens) * 0.55f / mVisc).coerceIn(0.22f, 0.85f)
+                                if (rng.nextFloat() < sinkChance) {
+                                    swapCells(idx, belowIdx)
+                                    continue
+                                }
                             }
                         }
                     }
@@ -4532,9 +4716,9 @@ class FluidEngine(
                 if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) continue
 
                 // Thermal convection buoyancy inside heated liquids along anti-gravity (keep burning surface cells on top)
-                if (!burning[upIdx] && (upId == matId || fastAreMiscible(matId, upId)) && stampedTick[upIdx] != tickCounter) {
+                if (!burning[upIdx] && stampedTick[upIdx] != tickCounter) {
                     val tempDiff = temps[idx] - temps[upIdx]
-                    if (tempDiff >= 6f) {
+                    if (tempDiff >= 6f && (upId == matId || fastAreMiscible(matId, upId))) {
                         val convectChance = ((tempDiff - 4f) * 0.02f).coerceIn(0.12f, 0.65f)
                         if (rng.nextFloat() < convectChance) {
                             if (gravVert) {
@@ -4566,42 +4750,44 @@ class FluidEngine(
                     }
                 }
 
-                // Heavy eddy mixing between non-burning miscible liquids (only if adjacent differs as a liquid or moving)
-                val hasDiffLiquidNeighbor =
-                    (ltId != matId && matPhaseOrd[ltId.toInt() and 0x7F] == liqOrd) ||
-                    (rtId != matId && matPhaseOrd[rtId.toInt() and 0x7F] == liqOrd) ||
-                    (upId != matId && matPhaseOrd[upId.toInt() and 0x7F] == liqOrd) ||
-                    (belowId != matId && matPhaseOrd[belowId.toInt() and 0x7F] == liqOrd)
-                if (!burning[idx] && matMiscOrd[matIdInt] != noneMiscOrd && hasDiffLiquidNeighbor) {
-                    val reach = if (abs(vx[idx]) + abs(vy[idx]) > 0.35f) 2 else 1
-                    val dx = rng.nextInt(-reach, reach + 1)
-                    val dy = rng.nextInt(-reach, reach + 1)
-                    if (dx != 0 || dy != 0) {
-                        val nIdx = (y + dy) * w + (x + dx)
-                        val nId = types[nIdx]
-                        if (!burning[nIdx] && fastAreMiscible(matId, nId)) {
-                            val relVx = vx[idx] - vx[nIdx]
-                            val relVy = vy[idx] - vy[nIdx]
-                            val relSpeed = abs(relVx) + abs(relVy)
-                            if (relSpeed > 0.28f) {
-                                val vPerpX = -relVy * 0.16f
-                                val vPerpY = relVx * 0.16f
-                                vx[idx] = (vx[idx] + vPerpX).coerceIn(-3.4f, 3.4f)
-                                vy[idx] = (vy[idx] + vPerpY).coerceIn(-3.4f, 3.4f)
-                            }
-                            val motion = abs(vx[idx]) + abs(vy[idx]) + abs(vx[nIdx]) + abs(vy[nIdx])
-                            val viscFactor = ((mVisc + matViscosity[nId.toInt() and 0x7F]) * 0.5f).coerceAtLeast(1f)
-                            var mixChance = (0.24f + motion * 0.40f) / viscFactor
-                            if (matMiscOrd[matIdInt] == MiscibilityGroup.AMPHIPHILIC.ordinal) {
-                                mixChance *= 1.35f
-                                if (temps[idx] < 28f) temps[idx] += 0.05f
-                            }
-                            if (rng.nextFloat() < mixChance) {
-                                swapCells(idx, nIdx)
-                                val tmpVx = vx[idx]
-                                vx[idx] = vx[idx] * 0.7f + vx[nIdx] * 0.3f
-                                vx[nIdx] = vx[nIdx] * 0.7f + tmpVx * 0.3f
-                                continue
+                // Heavy eddy mixing between non-burning miscible liquids (only if adjacent differs as a liquid)
+                if (!burning[idx] && matMiscOrd[matIdInt] != noneMiscOrd) {
+                    val hasDiffLiquidNeighbor =
+                        (ltId != matId && matPhaseOrd[ltId.toInt() and 0x7F] == liqOrd) ||
+                        (rtId != matId && matPhaseOrd[rtId.toInt() and 0x7F] == liqOrd) ||
+                        (upId != matId && matPhaseOrd[upId.toInt() and 0x7F] == liqOrd) ||
+                        (belowId != matId && belowPhaseO == liqOrd)
+                    if (hasDiffLiquidNeighbor) {
+                        val reach = if (abs(vx[idx]) + abs(vy[idx]) > 0.35f) 2 else 1
+                        val dx = rng.nextInt(-reach, reach + 1)
+                        val dy = rng.nextInt(-reach, reach + 1)
+                        if (dx != 0 || dy != 0) {
+                            val nIdx = (y + dy) * w + (x + dx)
+                            val nId = types[nIdx]
+                            if (!burning[nIdx] && fastAreMiscible(matId, nId)) {
+                                val relVx = vx[idx] - vx[nIdx]
+                                val relVy = vy[idx] - vy[nIdx]
+                                val relSpeed = abs(relVx) + abs(relVy)
+                                if (relSpeed > 0.28f) {
+                                    val vPerpX = -relVy * 0.16f
+                                    val vPerpY = relVx * 0.16f
+                                    vx[idx] = (vx[idx] + vPerpX).coerceIn(-3.4f, 3.4f)
+                                    vy[idx] = (vy[idx] + vPerpY).coerceIn(-3.4f, 3.4f)
+                                }
+                                val motion = abs(vx[idx]) + abs(vy[idx]) + abs(vx[nIdx]) + abs(vy[nIdx])
+                                val viscFactor = ((mVisc + matViscosity[nId.toInt() and 0x7F]) * 0.5f).coerceAtLeast(1f)
+                                var mixChance = (0.24f + motion * 0.40f) / viscFactor
+                                if (matMiscOrd[matIdInt] == MiscibilityGroup.AMPHIPHILIC.ordinal) {
+                                    mixChance *= 1.35f
+                                    if (temps[idx] < 28f) temps[idx] += 0.05f
+                                }
+                                if (rng.nextFloat() < mixChance) {
+                                    swapCells(idx, nIdx)
+                                    val tmpVx = vx[idx]
+                                    vx[idx] = vx[idx] * 0.7f + vx[nIdx] * 0.3f
+                                    vx[nIdx] = vx[nIdx] * 0.7f + tmpVx * 0.3f
+                                    continue
+                                }
                             }
                         }
                     }
@@ -4625,8 +4811,8 @@ class FluidEngine(
                 val damp = (0.92f - mVisc * 0.016f).coerceIn(0.64f, 0.92f)
                 vx[idx] *= damp
                 vy[idx] *= damp
-                if (abs(vx[idx]) < 0.04f) vx[idx] = 0f
-                if (abs(vy[idx]) < 0.04f) vy[idx] = 0f
+                if (abs(vx[idx]) < 0.055f) vx[idx] = 0f
+                if (abs(vy[idx]) < 0.055f) vy[idx] = 0f
             }
         }
     }
@@ -4636,7 +4822,9 @@ class FluidEngine(
         val h = height
         val emptyId = MaterialType.EMPTY.id
         val solidOrd = PhaseState.SOLID.ordinal
+        rowHasLiquid.fill(true)
         for (y in 0 until h) {
+            if (!rowHasMover[y] && size > 4096) continue
             for (x in 0 until w) {
                 val idx = y * w + x
                 if (stampedTick[idx] == tickCounter) continue
@@ -4846,25 +5034,34 @@ class FluidEngine(
 
     private fun canDisplaceLiquid(moverIdx: Int, moverId: Byte, targetIdx: Int): Boolean {
         val targetId = types[targetIdx]
+        if (targetId == moverId) return false
         if (targetId == MaterialType.EMPTY.id) return true
         if (stampedTick[targetIdx] == tickCounter) return false
-        val targetPhaseO = matPhaseOrd[targetId.toInt() and 0x7F]
+        val targetIdInt = targetId.toInt() and 0x7F
+        val targetPhaseO = matPhaseOrd[targetIdInt]
+        if (targetPhaseO == PhaseState.SOLID.ordinal) return false
         if (targetPhaseO == PhaseState.GAS.ordinal) return true
-        val mDens = effectiveCellDensity(moverIdx, moverId)
-        val tDens = effectiveCellDensity(targetIdx, targetId)
         if (targetPhaseO == PhaseState.LIQUID.ordinal) {
             if (burning[moverIdx] || burning[targetIdx]) return false
+            val moltenId = MaterialType.MOLTEN_METAL.id
+            val mDens = if (moverId == moltenId) effectiveCellDensity(moverIdx, moverId) else matDensity[moverId.toInt() and 0x7F]
+            val tDens = if (targetId == moltenId) effectiveCellDensity(targetIdx, targetId) else matDensity[targetIdInt]
+            if (mDens <= tDens + 0.02f) return false
             val miscible = fastAreMiscible(moverId, targetId)
-            if (!miscible && mDens > tDens + 0.02f) {
+            if (!miscible) {
                 return rng.nextFloat() < 0.68f
             }
-            if (miscible && mDens > tDens + 0.04f) {
+            if (mDens > tDens + 0.04f) {
                 return rng.nextFloat() < 0.36f
             }
+            return false
         }
         if (targetId == MaterialType.POLYACRYLIC_GEL.id) return false
-        if (targetPhaseO == PhaseState.POWDER.ordinal && mDens > tDens + 0.12f) {
-            return rng.nextFloat() < 0.55f
+        if (targetPhaseO == PhaseState.POWDER.ordinal) {
+            val mDens = if (moverId == MaterialType.MOLTEN_METAL.id) effectiveCellDensity(moverIdx, moverId) else matDensity[moverId.toInt() and 0x7F]
+            if (mDens > matDensity[targetIdInt] + 0.12f) {
+                return rng.nextFloat() < 0.55f
+            }
         }
         return false
     }
@@ -4908,10 +5105,25 @@ class FluidEngine(
 
         stampedTick[a] = if (types[a] != MaterialType.EMPTY.id) tickCounter else 0
         stampedTick[b] = if (types[b] != MaterialType.EMPTY.id) tickCounter else 0
+
+        val rowA = a / width
+        val rowB = b / width
+        markRowNeighborhoodDirty(rowA)
+        markRowNeighborhoodDirty(rowB)
+        val liqOrd = PhaseState.LIQUID.ordinal
+        if (matPhaseOrd[types[a].toInt() and 0x7F] == liqOrd) rowHasLiquid[rowA] = true
+        if (matPhaseOrd[types[b].toInt() and 0x7F] == liqOrd) rowHasLiquid[rowB] = true
     }
 
     private fun recomputeStats() {
         ensureMaterialCache()
+        if (size > 4096 && !hasAnyActiveThermoRow) {
+            activeParticleCount = 0
+            liquidParticleCount = 0
+            averageTempC = ambientTempC
+            maxTempC = ambientTempC
+            return
+        }
         var count = 0
         var liquidCount = 0
         var tempSum = 0f
@@ -4967,7 +5179,12 @@ class FluidEngine(
         val solidOrd = PhaseState.SOLID.ordinal
 
         val black = 0xFF000000.toInt()
+        val canSkipEmptyRows = !isThermal && size > 4096
         for (y in 0 until h) {
+            if (canSkipEmptyRows && !rowHasThermo[y] && (y == 0 || !rowHasThermo[y - 1]) && (y == h - 1 || !rowHasThermo[y + 1])) {
+                rowHasContent[y] = false
+                continue
+            }
             val row = y * w
             val inY = y in 1 until h - 1
             var anyNonEmpty = false
@@ -4975,20 +5192,53 @@ class FluidEngine(
                 val i = row + x
                 val matId = types[i]
                 if (matId != emptyId) anyNonEmpty = true
-                cellColorBuffer[i] = if (isThermal) {
-                    temperatureToThermalArgb(temps[i], matId != emptyId)
-                } else if (matId == emptyId && inY && x in 1 until w - 1 &&
-                    types[i - w] == emptyId && types[i + w] == emptyId &&
-                    types[i - 1] == emptyId && types[i + 1] == emptyId
-                ) {
-                    0
+                if (isThermal) {
+                    cellColorBuffer[i] = temperatureToThermalArgb(temps[i], matId != emptyId)
+                } else if (matId == emptyId) {
+                    cellColorBuffer[i] = if (inY && x in 1 until w - 1 &&
+                        types[i - w] == emptyId && types[i + w] == emptyId &&
+                        types[i - 1] == emptyId && types[i + 1] == emptyId
+                    ) {
+                        0
+                    } else {
+                        renderMaterialArgb(matId, x, y, i, downDx, downDy)
+                    }
                 } else {
-                    renderMaterialArgb(matId, x, y, i, downDx, downDy)
+                    val matIdInt = matId.toInt() and 0x7F
+                    if (!burning[i] && inY && x in 1 until w - 1 &&
+                        matPhaseOrd[matIdInt] == liqOrd &&
+                        matId != MaterialType.LAVA.id && matId != MaterialType.MOLTEN_METAL.id &&
+                        abs(vx[i]) < 0.05f && abs(vy[i]) < 0.05f &&
+                        !(matId == MaterialType.WATER.id && temps[i] > 72f)
+                    ) {
+                        val ltId = types[i - 1]
+                        val rtId = types[i + 1]
+                        val upId = types[i - w]
+                        val dnId = types[i + w]
+                        if (ltId == matId && rtId == matId && upId == matId && dnId == matId) {
+                            cellColorBuffer[i] = matInteriorLiquidColor[matIdInt]
+                        } else if (dnId != emptyId && upId != emptyId &&
+                            matPhaseOrd[upId.toInt() and 0x7F].let { it == liqOrd || it == solidOrd } &&
+                            matId != MaterialType.TREE_SAP.id && matId != MaterialType.HONEY.id &&
+                            matId != MaterialType.HYDROCHLORIC_ACID.id && matId != MaterialType.CITRIC_ACID.id &&
+                            matId != MaterialType.SULFURIC_ACID.id && matId != MaterialType.NITRIC_ACID.id &&
+                            (matMiscOrd[matIdInt] == MiscibilityGroup.NONE.ordinal ||
+                                (!fastAreMiscible(matId, ltId) && !fastAreMiscible(matId, rtId) &&
+                                    !fastAreMiscible(matId, upId) && !fastAreMiscible(matId, dnId)))
+                        ) {
+                            cellColorBuffer[i] = matInteriorLiquidColor[matIdInt]
+                        } else {
+                            cellColorBuffer[i] = renderMaterialArgb(matId, x, y, i, downDx, downDy)
+                        }
+                    } else {
+                        cellColorBuffer[i] = renderMaterialArgb(matId, x, y, i, downDx, downDy)
+                    }
                 }
             }
             rowHasContent[y] = anyNonEmpty
         }
 
+        val noneMiscOrd = MiscibilityGroup.NONE.ordinal
         for (y in 0 until h) {
             val row = y * w
             val outY = y * 2
@@ -5026,9 +5276,7 @@ class FluidEngine(
 
                 if (matPhaseO == liqOrd && upIdx >= 0 && downIdx >= 0 && leftIdx >= 0 && rightIdx >= 0 &&
                     types[upIdx] == matId && types[downIdx] == matId &&
-                    types[leftIdx] == matId && types[rightIdx] == matId &&
-                    cellColorBuffer[upIdx] == baseColor && cellColorBuffer[downIdx] == baseColor &&
-                    cellColorBuffer[leftIdx] == baseColor && cellColorBuffer[rightIdx] == baseColor
+                    types[leftIdx] == matId && types[rightIdx] == matId
                 ) {
                     pixelBuffer[o0] = baseColor; pixelBuffer[o0 + 1] = baseColor
                     pixelBuffer[o1] = baseColor; pixelBuffer[o1 + 1] = baseColor
@@ -5079,24 +5327,38 @@ class FluidEngine(
                         val hasLeft = leftPhaseO == liqOrd || leftPhaseO == solidOrd
                         val hasRight = rightPhaseO == liqOrd || rightPhaseO == solidOrd
 
+                        if (hasTop && hasBottom && hasLeft && hasRight &&
+                            (matMiscOrd[matIdInt] == noneMiscOrd ||
+                                ((leftIdx < 0 || !fastAreMiscible(matId, types[leftIdx])) &&
+                                    (rightIdx < 0 || !fastAreMiscible(matId, types[rightIdx])) &&
+                                    (upIdx < 0 || !fastAreMiscible(matId, types[upIdx])) &&
+                                    (downIdx < 0 || !fastAreMiscible(matId, types[downIdx]))))
+                        ) {
+                            pixelBuffer[o0] = baseColor; pixelBuffer[o0 + 1] = baseColor
+                            pixelBuffer[o1] = baseColor; pixelBuffer[o1 + 1] = baseColor
+                            continue
+                        }
+
                         var c00 = baseColor; var c10 = baseColor
                         var c01 = baseColor; var c11 = baseColor
 
-                        if (leftPhaseO == liqOrd && leftIdx >= 0 && fastAreMiscible(matId, types[leftIdx])) {
-                            val b = lerpColor(baseColor, cellColorBuffer[leftIdx], 0.32f)
-                            c00 = b; c01 = b
-                        }
-                        if (rightPhaseO == liqOrd && rightIdx >= 0 && fastAreMiscible(matId, types[rightIdx])) {
-                            val b = lerpColor(baseColor, cellColorBuffer[rightIdx], 0.32f)
-                            c10 = b; c11 = b
-                        }
-                        if (upPhaseO == liqOrd && upIdx >= 0 && fastAreMiscible(matId, types[upIdx])) {
-                            c00 = lerpColor(c00, cellColorBuffer[upIdx], 0.28f)
-                            c10 = lerpColor(c10, cellColorBuffer[upIdx], 0.28f)
-                        }
-                        if (downPhaseO == liqOrd && downIdx >= 0 && fastAreMiscible(matId, types[downIdx])) {
-                            c01 = lerpColor(c01, cellColorBuffer[downIdx], 0.28f)
-                            c11 = lerpColor(c11, cellColorBuffer[downIdx], 0.28f)
+                        if (matMiscOrd[matIdInt] != noneMiscOrd) {
+                            if (leftPhaseO == liqOrd && leftIdx >= 0 && types[leftIdx] != matId && fastAreMiscible(matId, types[leftIdx])) {
+                                val b = lerpColor(baseColor, cellColorBuffer[leftIdx], 0.32f)
+                                c00 = b; c01 = b
+                            }
+                            if (rightPhaseO == liqOrd && rightIdx >= 0 && types[rightIdx] != matId && fastAreMiscible(matId, types[rightIdx])) {
+                                val b = lerpColor(baseColor, cellColorBuffer[rightIdx], 0.32f)
+                                c10 = b; c11 = b
+                            }
+                            if (upPhaseO == liqOrd && upIdx >= 0 && types[upIdx] != matId && fastAreMiscible(matId, types[upIdx])) {
+                                c00 = lerpColor(c00, cellColorBuffer[upIdx], 0.28f)
+                                c10 = lerpColor(c10, cellColorBuffer[upIdx], 0.28f)
+                            }
+                            if (downPhaseO == liqOrd && downIdx >= 0 && types[downIdx] != matId && fastAreMiscible(matId, types[downIdx])) {
+                                c01 = lerpColor(c01, cellColorBuffer[downIdx], 0.28f)
+                                c11 = lerpColor(c11, cellColorBuffer[downIdx], 0.28f)
+                            }
                         }
 
                         if (!hasTop) {
@@ -5390,7 +5652,7 @@ class FluidEngine(
                 abs(vx[idx]) < 0.05f && abs(vy[idx]) < 0.05f &&
                 !(matId == MaterialType.WATER.id && temp > 72f)
             ) {
-                return lerpColor(color, 0xFF000000.toInt(), 0.10f)
+                return matInteriorLiquidColor[matIdInt]
             }
 
             val upX = x - downDx
@@ -5398,7 +5660,9 @@ class FluidEngine(
             val aboveEmpty = upX in 0 until width && upY in 0 until height &&
                 (types[upY * width + upX] == emptyId || matPhaseOrd[types[upY * width + upX].toInt() and 0x7F] == PhaseState.GAS.ordinal)
 
-            if (matMiscOrd[matIdInt] != MiscibilityGroup.NONE.ordinal) {
+            if (matMiscOrd[matIdInt] != MiscibilityGroup.NONE.ordinal &&
+                (ltId != matId || rtId != matId || upId != matId || dnId != matId)
+            ) {
                 var blendCount = 0
                 var sumR = ((color shr 16) and 0xFF) * 2
                 var sumG = ((color shr 8) and 0xFF) * 2
@@ -5445,7 +5709,7 @@ class FluidEngine(
                 val dnX = x + downDx
                 val dnY = y + downDy
                 if (dnX in 0 until width && dnY in 0 until height && types[dnY * width + dnX] != emptyId) {
-                    color = lerpColor(color, 0xFF000000.toInt(), 0.10f)
+                    color = if (color == matBaseColor[matIdInt]) matInteriorLiquidColor[matIdInt] else lerpColor(color, 0xFF000000.toInt(), 0.10f)
                 }
             }
 
@@ -5851,17 +6115,14 @@ class FluidEngine(
     }
 
     private fun lerpColor(c1: Int, c2: Int, t: Float): Int {
-        val clamped = t.coerceIn(0f, 1f)
-        val r1 = (c1 shr 16) and 0xFF
-        val g1 = (c1 shr 8) and 0xFF
-        val b1 = c1 and 0xFF
-        val r2 = (c2 shr 16) and 0xFF
-        val g2 = (c2 shr 8) and 0xFF
-        val b2 = c2 and 0xFF
-        val r = (r1 + (r2 - r1) * clamped).toInt()
-        val g = (g1 + (g2 - g1) * clamped).toInt()
-        val b = (b1 + (b2 - b1) * clamped).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        if (c1 == c2) return c1
+        val alpha = (t.coerceIn(0f, 1f) * 256f).toInt()
+        if (alpha <= 0) return c1
+        if (alpha >= 256) return c2
+        val inv = 256 - alpha
+        val rb = ((((c1 and 0x00FF00FF) * inv) + ((c2 and 0x00FF00FF) * alpha)) ushr 8) and 0x00FF00FF
+        val g = ((((c1 and 0x0000FF00) * inv) + ((c2 and 0x0000FF00) * alpha)) ushr 8) and 0x0000FF00
+        return (0xFF shl 24) or rb or g
     }
 
     private object ColorPaletteHelper {
