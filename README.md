@@ -1,6 +1,6 @@
 # Fluides — 2D Thermodynamic Fluid, Powder & Reaction Sandbox
 
-**App version 2.1.0** — **Acids Worksave**
+**App version 2.0.7** — **Electricity & Highperform**
 
 > **How Fluides Works & Color Key:** Fluides is a 2D falling-sand, thermodynamic liquid, reactive powder, and chemical element sandbox. Draw, pour, heat, freeze, sort liquids by density, craft dry powders, and trigger chemical or nuclear reactions — **every material name in this Help menu is colored in its exact in-game simulation color.**
 

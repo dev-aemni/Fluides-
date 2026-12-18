@@ -16,8 +16,8 @@ android {
     applicationId = "com.aemni.fluides"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 210
-    versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.1.0"
+    versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 207
+    versionName = (project.findProperty("versionName") as? String)?.takeIf { it.isNotBlank() } ?: "2.0.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

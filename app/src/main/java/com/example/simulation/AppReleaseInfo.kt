@@ -6,7 +6,7 @@ object AppReleaseInfo {
     /**
      * Current version's release title — authored directly in app code (NOT from BuildConfig).
      */
-    const val CURRENT_RELEASE_TITLE: String = "Acids Worksave"
+    const val CURRENT_RELEASE_TITLE: String = "Electricity & Highperform"
 
     /**
      * App version string populated from BuildConfig at APK compile time.

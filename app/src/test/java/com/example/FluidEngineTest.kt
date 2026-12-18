@@ -2347,12 +2347,13 @@ class FluidEngineTest {
             help.contains(com.example.simulation.AppReleaseInfo.CURRENT_RELEASE_TITLE)
         )
         assertTrue(
-            "Current release title must be Acids Worksave",
-            com.example.simulation.AppReleaseInfo.CURRENT_RELEASE_TITLE == "Acids Worksave"
+            "Current release title must be Electricity & Highperform",
+            com.example.simulation.AppReleaseInfo.CURRENT_RELEASE_TITLE == "Electricity & Highperform"
         )
         assertTrue(
-            "AppReleaseInfo.appVersionName must match BuildConfig.VERSION_NAME",
-            com.example.simulation.AppReleaseInfo.appVersionName == BuildConfig.VERSION_NAME
+            "AppReleaseInfo.appVersionName must match BuildConfig.VERSION_NAME (2.0.7)",
+            com.example.simulation.AppReleaseInfo.appVersionName == BuildConfig.VERSION_NAME &&
+                BuildConfig.VERSION_NAME == "2.0.7"
         )
     }
 
