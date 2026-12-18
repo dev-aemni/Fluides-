@@ -84,7 +84,8 @@ fun MaterialPaletteSheet(
             MaterialCategory.COOLANTS,
             MaterialCategory.CUSTOM_FUELS,
             MaterialCategory.THERMAL,
-            MaterialCategory.SOLIDS
+            MaterialCategory.SOLIDS,
+            MaterialCategory.MACHINES
         )
     }
     var selectedCategory by remember { mutableStateOf<MaterialCategory?>(null) }

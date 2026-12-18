@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -89,21 +89,30 @@ fun SimulationCanvas(
     imageBitmapProvider: (() -> ImageBitmap)? = null,
     onStrokeEnd: () -> Unit = {},
     gridWidth: Int = FluidEngine.GRID_WIDTH,
-    gridHeight: Int = FluidEngine.GRID_HEIGHT
+    gridHeight: Int = FluidEngine.GRID_HEIGHT,
+    glBridge: SimulationGlBridge? = null
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnStrokeEnd by rememberUpdatedState(onStrokeEnd)
     val fallbackImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var cachedVignetteSize by remember { mutableStateOf(Size.Zero) }
-    var cachedVignetteBrush by remember { mutableStateOf<Brush?>(null) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .then(if (glBridge == null) Modifier.background(Color.Black) else Modifier)
             .testTag("simulation_canvas")
     ) {
+        if (glBridge != null) {
+            GpuSimulationSurface(
+                bridge = glBridge,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Transparent input + lightweight reticle overlay.
+        // When glBridge != null, this Canvas never invalidates during simulation frames;
+        // it only redraws while touching or when Probe reticle is active.
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -148,31 +157,17 @@ fun SimulationCanvas(
                     }
                 }
         ) {
-            @Suppress("UNUSED_EXPRESSION")
-            frameTickProvider()
+            if (glBridge == null) {
+                @Suppress("UNUSED_EXPRESSION")
+                frameTickProvider()
 
-            val activeImage = imageBitmapProvider?.invoke() ?: fallbackImageBitmap
-            drawImage(
-                image = activeImage,
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = if (gridWidth <= 54) FilterQuality.None else FilterQuality.Low
-            )
-
-            if (!thermalVision) {
-                if (cachedVignetteBrush == null || cachedVignetteSize != size) {
-                    cachedVignetteSize = size
-                    cachedVignetteBrush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.18f)
-                        ),
-                        center = center,
-                        radius = size.maxDimension * 0.72f
-                    )
-                }
-                cachedVignetteBrush?.let { drawRect(brush = it) }
+                val activeImage = imageBitmapProvider?.invoke() ?: fallbackImageBitmap
+                drawImage(
+                    image = activeImage,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    filterQuality = FilterQuality.None
+                )
             }
 
             pointerCell?.let { (gx, gy) ->
@@ -191,6 +186,27 @@ fun SimulationCanvas(
                         radius = cellW * 4f,
                         center = center,
                         style = Stroke(width = 2.dp.toPx())
+                    )
+                } else if (toolMode == ToolMode.PEN && selectedMaterialId == MaterialType.MIXER.id) {
+                    val strokeW = 1.8.dp.toPx()
+                    val outerRx = kotlin.math.min(8, (gridWidth - 3) / 2)
+                    val topDy = kotlin.math.min(7, (gridHeight - 3) / 2)
+                    val left = (gx - outerRx) * cellW
+                    val right = (gx + outerRx + 1) * cellW
+                    val top = (gy - topDy) * cellH
+                    val midY = (gy + 5) * cellH
+                    val botY = (gy + 8) * cellH
+                    val holeLeft = (gx - 2) * cellW
+                    val holeRight = (gx + 3) * cellW
+                    drawLine(ringColor.copy(alpha = 0.9f), Offset(left, top), Offset(left, midY), strokeW)
+                    drawLine(ringColor.copy(alpha = 0.9f), Offset(right, top), Offset(right, midY), strokeW)
+                    drawLine(ringColor.copy(alpha = 0.9f), Offset(left, midY), Offset(holeLeft, botY), strokeW)
+                    drawLine(ringColor.copy(alpha = 0.9f), Offset(right, midY), Offset(holeRight, botY), strokeW)
+                    drawRect(
+                        color = Color(0xFF67E8F9).copy(alpha = 0.35f),
+                        topLeft = Offset(holeLeft, midY),
+                        size = Size(holeRight - holeLeft, botY - midY),
+                        style = Stroke(width = 1.2.dp.toPx())
                     )
                 } else {
                     drawCircle(
@@ -244,7 +260,7 @@ fun SimulationCanvas(
                 exit = fadeOut()
             ) {
                 Surface(
-                    color = Color(0xFF2D2203).copy(alpha = 0.94f),
+                    color = Color(0xFF2D2203).copy(alpha = 0.90f),
                     tonalElevation = 4.dp,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.testTag("active_tap_badge")
@@ -286,7 +302,7 @@ fun SimulationCanvas(
                     formatFluidVolume(activePourMl)
                 }
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
                     tonalElevation = 4.dp,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.testTag("added_fluid_volume_pill")
@@ -324,15 +340,15 @@ fun SimulationCanvas(
                 exit = fadeOut()
             ) {
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
                     tonalElevation = 4.dp,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.testTag("autopour_status_pill")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(start = 10.dp, top = 2.dp, bottom = 2.dp, end = 2.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Science,
@@ -345,15 +361,12 @@ fun SimulationCanvas(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        IconButton(
-                            onClick = onStopAutoPour,
-                            modifier = Modifier.size(28.dp)
-                        ) {
+                        IconButton(onClick = onStopAutoPour) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Stop auto-pour",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -363,7 +376,7 @@ fun SimulationCanvas(
 
         probeSample?.let { sample ->
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                 tonalElevation = 4.dp,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
@@ -374,7 +387,7 @@ fun SimulationCanvas(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp)
                 ) {
                     val tapId = sample.tapDispenseMaterialId
                     val moltenId = sample.moltenParentMaterialId
@@ -411,20 +424,21 @@ fun SimulationCanvas(
                             color = MaterialCatalog.readableNameColor(swatchId)
                         )
                         val tempInt = if (sample.temperatureC.isFinite()) sample.temperatureC.roundToInt() else 22
+                        val switchText = if (sample.materialId == MaterialType.SWITCH.id) {
+                            if (sample.switchClosed == true) " • ON" else " • OFF"
+                        } else ""
+                        val chargeText = if (sample.electricCharge > 0) " • ⚡${sample.electricCharge}V" else ""
                         Text(
-                            text = "${tempInt}°C • $densityVal g/cm³$flameText$burningText",
+                            text = "${tempInt}°C • $densityVal g/cm³$flameText$switchText$chargeText$burningText",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(
-                        onClick = onDismissProbe,
-                        modifier = Modifier.size(32.dp)
-                    ) {
+                    IconButton(onClick = onDismissProbe) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close probe readout",
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

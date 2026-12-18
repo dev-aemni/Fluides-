@@ -28,12 +28,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
@@ -50,10 +53,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Grain
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -65,18 +66,17 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -86,11 +86,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material.icons.outlined.SaveAs
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Badge
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,9 +105,11 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.simulation.BlockConfigRegistry
 import com.example.simulation.BrushSizeScale
@@ -189,6 +186,7 @@ fun FluidesScreen(
             MaterialCategory.COOLANTS to "Coolants",
             MaterialCategory.THERMAL to "Fire & Sparks",
             MaterialCategory.SOLIDS to "Solids",
+            MaterialCategory.MACHINES to "Machines & Electric",
             MaterialCategory.CUSTOM_FUELS to "Custom Fuels"
         )
     }
@@ -227,13 +225,16 @@ fun FluidesScreen(
         }
     }
 
+    val chromeObsidian = Color(0xFF0A0D13)
+    val chromeDivider = Color.White.copy(alpha = 0.08f)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { rootCoords = it }
     ) {
     Scaffold(
-        containerColor = Color.Black,
+        containerColor = Color.Transparent,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -241,211 +242,222 @@ fun FluidesScreen(
             )
         },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                navigationIcon = {
-                    IconButton(
-                        onClick = { viewModel.returnToHomeMenu() },
-                        modifier = Modifier.testTag("sandbox_home_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Home,
-                            contentDescription = "Main Menu"
-                        )
-                    }
-                },
-                title = {
-                    Column(
+            Surface(
+                color = chromeObsidian,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { viewModel.setPagesSheetVisible(true) }
-                            .testTag("active_page_header")
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .padding(horizontal = 4.dp)
                     ) {
-                        Text(
-                            text = state.activePage?.name ?: "Fluides",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val avgDisplay = if (state.avgTempC.isFinite()) state.avgTempC.roundToInt() else 22
-                        val totalVolumeDisplay = formatFluidVolume(state.totalFluidMl)
-                        val unsavedSuffix = if (state.hasUnsavedChanges) " • Unsaved" else ""
-                        Text(
-                            text = "$totalVolumeDisplay • ${avgDisplay}°C$unsavedSuffix",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (state.hasUnsavedChanges) Color(0xFFFBBF24) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                actions = {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier
-                            .height(32.dp)
-                            .padding(end = 4.dp)
-                            .testTag("live_fps_counter")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                        IconButton(
+                            onClick = { viewModel.returnToHomeMenu() },
+                            modifier = Modifier.testTag("sandbox_home_button")
                         ) {
-                            val fpsColor = when {
-                                !state.isRunning || state.liveFps <= 0 -> MaterialTheme.colorScheme.onSurfaceVariant
-                                state.liveFps >= 90 -> Color(0xFF34D399)
-                                state.liveFps >= 45 -> Color(0xFF38BDF8)
-                                else -> Color(0xFFFBBF24)
-                            }
-                            Text(
-                                text = "${if (state.isRunning) state.liveFps else 0} FPS",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = fpsColor,
-                                maxLines = 1
+                            Icon(
+                                imageVector = Icons.Rounded.Home,
+                                contentDescription = "Main Menu",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
-                    }
 
-                    // Single compact Speed button: tap cycles speeds, long-press opens 0.5x..4x menu!
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            rootCoords?.let { root ->
-                                speedAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        }
-                    ) {
-                        val speedLabel = if (state.speedMultiplier == 0.5f) {
-                            "0.5x"
-                        } else {
-                            "${state.speedMultiplier.toInt()}x"
-                        }
-                        Surface(
-                            color = if (state.speedMultiplier != 1.0f) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            shape = MaterialTheme.shapes.small,
+                        Column(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .height(36.dp)
-                                .clip(MaterialTheme.shapes.small)
-                                .combinedClickable(
-                                    onClick = { viewModel.toggleSpeedQuick() },
-                                    onLongClick = {
-                                        dismissAllMenus()
-                                        showSpeedMenu = true
-                                    }
-                                )
-                                .testTag("speed_button")
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.setPagesSheetVisible(true) }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("active_page_header")
+                        ) {
+                            Text(
+                                text = state.activePage?.name ?: "Fluides",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val avgDisplay = if (state.avgTempC.isFinite()) state.avgTempC.roundToInt() else 22
+                            val totalVolumeDisplay = formatFluidVolume(state.totalFluidMl)
+                            val unsavedSuffix = if (state.hasUnsavedChanges) " • *" else ""
+                            Text(
+                                text = "$totalVolumeDisplay • ${avgDisplay}°C$unsavedSuffix",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (state.hasUnsavedChanges) Color(0xFFFBBF24) else Color(0xFF94A3B8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Surface(
+                            color = Color(0xFF131924),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .height(26.dp)
+                                .testTag("live_fps_counter")
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
+                                modifier = Modifier.padding(horizontal = 7.dp)
                             ) {
-                                Text(
-                                    text = speedLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (state.speedMultiplier != 1.0f) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { viewModel.togglePlayPause() },
-                        modifier = Modifier.testTag("play_pause_button")
-                    ) {
-                        Icon(
-                            imageVector = if (state.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (state.isRunning) "Pause" else "Play"
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            rootCoords?.let { root ->
-                                saveAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
-                            }
-                        }
-                    ) {
-                        IconButton(
-                            onClick = {
-                                dismissAllMenus()
-                                showSaveMenu = true
-                            },
-                            modifier = Modifier.testTag("top_save_menu_button")
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    if (state.hasUnsavedChanges) {
-                                        Badge(containerColor = Color(0xFFF59E0B))
-                                    }
+                                val fpsColor = when {
+                                    !state.isRunning || state.liveFps <= 0 -> Color(0xFF94A3B8)
+                                    state.liveFps >= 55 -> Color(0xFF34D399)
+                                    state.liveFps >= 35 -> Color(0xFF38BDF8)
+                                    else -> Color(0xFFFBBF24)
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Save,
-                                    contentDescription = "Save or Save As",
-                                    tint = if (state.hasUnsavedChanges) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
+                                Text(
+                                    text = "${if (state.isRunning) state.liveFps else 0} FPS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                    color = fpsColor,
+                                    maxLines = 1
                                 )
                             }
                         }
-                    }
 
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            rootCoords?.let { root ->
-                                overflowAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                rootCoords?.let { root ->
+                                    speedAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                                }
+                            }
+                        ) {
+                            val speedLabel = if (state.speedMultiplier == 0.5f) {
+                                "0.5x"
+                            } else {
+                                "${state.speedMultiplier.toInt()}x"
+                            }
+                            Surface(
+                                color = if (state.speedMultiplier != 1.0f) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color(0xFF131924)
+                                },
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .combinedClickable(
+                                        onClick = { viewModel.toggleSpeedQuick() },
+                                        onLongClick = {
+                                            dismissAllMenus()
+                                            showSpeedMenu = true
+                                        }
+                                    )
+                                    .testTag("speed_button")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                ) {
+                                    Text(
+                                        text = speedLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (state.speedMultiplier != 1.0f) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
                             }
                         }
-                    ) {
+
                         IconButton(
-                            onClick = {
-                                dismissAllMenus()
-                                showOverflowMenu = true
-                            },
-                            modifier = Modifier.testTag("top_overflow_menu_button")
+                            onClick = { viewModel.togglePlayPause() },
+                            modifier = Modifier.testTag("play_pause_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "More lab options"
+                                imageVector = if (state.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.isRunning) "Pause" else "Play",
+                                tint = if (state.isRunning) MaterialTheme.colorScheme.onSurface else Color(0xFF34D399),
+                                modifier = Modifier.size(21.dp)
                             )
                         }
+
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                rootCoords?.let { root ->
+                                    saveAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                                }
+                            }
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    dismissAllMenus()
+                                    showSaveMenu = true
+                                },
+                                modifier = Modifier.testTag("top_save_menu_button")
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (state.hasUnsavedChanges) {
+                                            Badge(containerColor = Color(0xFFF59E0B))
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Save,
+                                        contentDescription = "Save or Save As",
+                                        tint = if (state.hasUnsavedChanges) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                rootCoords?.let { root ->
+                                    overflowAnchorBounds = root.localBoundingBoxOf(coords, clipBounds = false)
+                                }
+                            }
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    dismissAllMenus()
+                                    showOverflowMenu = true
+                                },
+                                modifier = Modifier.testTag("top_overflow_menu_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More lab options",
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
                     }
+                    HorizontalDivider(thickness = 0.5.dp, color = chromeDivider)
                 }
-            )
+            }
         }
     ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(Color.Black)
         ) {
             val isWide = maxWidth >= 720.dp
 
             if (isWide) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(Color.Black)
                     ) {
                         SimulationCanvas(
                             bitmap = viewModel.renderBitmap,
@@ -469,19 +481,21 @@ fun FluidesScreen(
                             onStopAutoPour = viewModel::stopAutoPourMix,
                             gridWidth = state.canvasGridWidth,
                             gridHeight = state.canvasGridHeight,
+                            glBridge = viewModel.glBridge,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
 
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = chromeObsidian,
                         modifier = Modifier
                             .width(340.dp)
                             .fillMaxHeight()
+                            .navigationBarsPadding()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(10.dp)
                         ) {
                             QuickMaterialStrip(
                                 selectedMaterialId = state.selectedMaterialId,
@@ -503,9 +517,6 @@ fun FluidesScreen(
                             NativeToolPanel(
                                 state = state,
                                 onSelectTool = viewModel::setToolMode,
-                                onQuickWater = { viewModel.selectMaterial(MaterialType.WATER) },
-                                onQuickWall = { viewModel.selectMaterial(MaterialType.BRICK) },
-                                onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
                                 onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
                                 onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
                                 onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
@@ -518,16 +529,13 @@ fun FluidesScreen(
                 }
             } else {
                 Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    // Full-screen simulation space!
+                    // Edge-to-edge hardware GL simulation viewport
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .background(Color.Black)
                     ) {
                         SimulationCanvas(
                             bitmap = viewModel.renderBitmap,
@@ -551,50 +559,52 @@ fun FluidesScreen(
                             onStopAutoPour = viewModel::stopAutoPourMix,
                             gridWidth = state.canvasGridWidth,
                             gridHeight = state.canvasGridHeight,
+                            glBridge = viewModel.glBridge,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
 
-                    // Compact native M3 bottom control dock
+                    // Minimal Sand:Box-inspired native obsidian dock
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 2.dp,
+                        color = chromeObsidian,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.navigationBarsPadding()
                         ) {
-                            QuickMaterialStrip(
-                                selectedMaterialId = state.selectedMaterialId,
-                                selectedCategory = state.selectedQuickCategory,
-                                toolMode = state.toolMode,
-                                customFuelSpecs = state.customFuelSpecs,
-                                customFuelsVersion = state.customFuelsVersion,
-                                blockConfigsVersion = state.blockConfigsVersion,
-                                categoryOptions = categoryOptions,
-                                rootCoordsProvider = { rootCoords },
-                                onOpenCategoryMenu = { bounds ->
-                                    dismissAllMenus()
-                                    categoryAnchorBounds = bounds
-                                    showCategoryMenu = true
-                                },
-                                onSelectMaterialId = viewModel::selectMaterialId,
-                                onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
-                            )
-                            NativeToolPanel(
-                                state = state,
-                                onSelectTool = viewModel::setToolMode,
-                                onQuickWater = { viewModel.selectMaterial(MaterialType.WATER) },
-                                onQuickWall = { viewModel.selectMaterial(MaterialType.BRICK) },
-                                onQuickFlame = { viewModel.selectMaterial(MaterialType.FIRE) },
-                                onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
-                                onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
-                                onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
-                                onSelectBrushLevel = viewModel::setBrushLevel,
-                                onInspectSelected = { viewModel.inspectMaterialId(state.selectedMaterialId) },
-                                onRequestClear = viewModel::requestClearPage
-                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = chromeDivider)
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
+                            ) {
+                                QuickMaterialStrip(
+                                    selectedMaterialId = state.selectedMaterialId,
+                                    selectedCategory = state.selectedQuickCategory,
+                                    toolMode = state.toolMode,
+                                    customFuelSpecs = state.customFuelSpecs,
+                                    customFuelsVersion = state.customFuelsVersion,
+                                    blockConfigsVersion = state.blockConfigsVersion,
+                                    categoryOptions = categoryOptions,
+                                    rootCoordsProvider = { rootCoords },
+                                    onOpenCategoryMenu = { bounds ->
+                                        dismissAllMenus()
+                                        categoryAnchorBounds = bounds
+                                        showCategoryMenu = true
+                                    },
+                                    onSelectMaterialId = viewModel::selectMaterialId,
+                                    onOpenAllMaterials = { viewModel.setMaterialSheetVisible(true) }
+                                )
+                                NativeToolPanel(
+                                    state = state,
+                                    onSelectTool = viewModel::setToolMode,
+                                    onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
+                                    onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
+                                    onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
+                                    onSelectBrushLevel = viewModel::setBrushLevel,
+                                    onInspectSelected = { viewModel.inspectMaterialId(state.selectedMaterialId) },
+                                    onRequestClear = viewModel::requestClearPage
+                                )
+                            }
                         }
                     }
                 }
@@ -1081,13 +1091,18 @@ private fun QuickMaterialStrip(
     var chipAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     val staticBeforeCustom = remember {
         listOf(
-            // Thermal & Flame Elements
+            // Instant everyday essentials first for one-tap sandbox flow
+            MaterialType.WATER,
+            MaterialType.SAND,
+            MaterialType.BRICK,
             MaterialType.FIRE,
+            MaterialType.KEROSENE,
+            MaterialType.LAVA,
+            // Thermal & Flame Elements
             MaterialType.BLUE_FLAME,
             MaterialType.CHEMICAL_FLAME,
             MaterialType.SPARK,
             MaterialType.TORCH,
-            MaterialType.LAVA,
             // Chemical & Radioactive Elements
             MaterialType.URANIUM,
             MaterialType.PLUTONIUM,
@@ -1097,7 +1112,6 @@ private fun QuickMaterialStrip(
             MaterialType.LITHIUM,
             MaterialType.PHOSPHORUS,
             // Base & Metal Powders
-            MaterialType.SAND,
             MaterialType.ALUMINUM_DUST,
             MaterialType.MAGNESIUM_GRAIN,
             MaterialType.SULFUR_POWDER,
@@ -1139,7 +1153,6 @@ private fun QuickMaterialStrip(
             MaterialType.CITRIC_ACID,
             MaterialType.PEROXIDE,
             // Fuels & Oils
-            MaterialType.KEROSENE,
             MaterialType.METHANOL,
             MaterialType.ETHANOL,
             MaterialType.PETROL,
@@ -1159,7 +1172,6 @@ private fun QuickMaterialStrip(
             MaterialType.MINERAL_OIL,
             MaterialType.TREE_SAP,
             // Coolants & Heavy Fluids
-            MaterialType.WATER,
             MaterialType.LIQUID_NITROGEN,
             MaterialType.SUPERFLUID_HE,
             MaterialType.MERCURY,
@@ -1173,7 +1185,6 @@ private fun QuickMaterialStrip(
     val staticSolids = remember {
         listOf(
             // Walls & Solids
-            MaterialType.BRICK,
             MaterialType.CONCRETE,
             MaterialType.PLANK,
             MaterialType.EXPLODER,
@@ -1199,8 +1210,24 @@ private fun QuickMaterialStrip(
         ).map { it.id }
     }
 
+    val staticMachines = remember {
+        listOf(
+            // Machines & Electricity
+            MaterialType.MIXER,
+            MaterialType.MIXER_ROTOR,
+            MaterialType.WIRE,
+            MaterialType.BATTERY,
+            MaterialType.SWITCH,
+            MaterialType.ARC_COIL,
+            MaterialType.E_HEATER,
+            MaterialType.CRYO_COOLER,
+            MaterialType.TURBO_PUMP,
+            MaterialType.GRINDER
+        ).map { it.id }
+    }
+
     val allOrderedIds = remember(customFuelSpecs, customFuelsVersion) {
-        staticBeforeCustom + customFuelSpecs.map { it.slotId } + staticSolids
+        staticBeforeCustom + staticMachines + customFuelSpecs.map { it.slotId } + staticSolids
     }
 
     val quickList = remember(selectedCategory, allOrderedIds) {
@@ -1210,7 +1237,7 @@ private fun QuickMaterialStrip(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Box(
@@ -1220,33 +1247,53 @@ private fun QuickMaterialStrip(
                 }
             }
         ) {
-            val activeLabel = categoryOptions.firstOrNull { it.first == selectedCategory }?.second ?: "All"
-            FilterChip(
-                selected = selectedCategory != null,
-                onClick = { onOpenCategoryMenu(chipAnchorBounds) },
-                label = {
+            val activeLabel = categoryOptions.firstOrNull { it.first == selectedCategory }?.second
+                ?.substringBefore(" ") ?: "All"
+            Surface(
+                color = if (selectedCategory != null) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    Color(0xFF151C28)
+                },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenCategoryMenu(chipAnchorBounds) }
+                    .testTag("quick_category_filter_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp)
+                ) {
                     Text(
                         text = activeLabel,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = if (selectedCategory != null) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            Color(0xFFCBD5E1)
+                        },
                         maxLines = 1
                     )
-                },
-                trailingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.ArrowDropDown,
                         contentDescription = "Filter category",
+                        tint = if (selectedCategory != null) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            Color(0xFF94A3B8)
+                        },
                         modifier = Modifier.size(16.dp)
                     )
-                },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .height(30.dp)
-                    .testTag("quick_category_filter_button")
-            )
+                }
+            }
         }
 
+        // Sand:Box-inspired vibrant crisp swatch tiles
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
             modifier = Modifier.weight(1f)
         ) {
@@ -1265,61 +1312,79 @@ private fun QuickMaterialStrip(
                 }
                 val enumMat = MaterialCatalog.enumOrNull(id)
                 val tag = if (enumMat != null) "quick_mat_${enumMat.name.lowercase()}" else "quick_mat_custom_${id.toInt()}"
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectMaterialId(id) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = nameColor.copy(alpha = 0.22f),
-                        selectedLabelColor = nameColor,
-                        labelColor = nameColor
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        selectedBorderColor = nameColor.copy(alpha = 0.72f)
-                    ),
-                    label = {
-                        Text(
-                            text = labelText,
-                            color = nameColor,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1
-                        )
+
+                Surface(
+                    color = if (isSelected) {
+                        swatchColor.copy(alpha = 0.24f)
+                    } else {
+                        Color(0xFF131924)
                     },
-                    leadingIcon = {
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(
+                            width = if (isSelected) 1.6.dp else 0.75.dp,
+                            color = if (isSelected) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.10f),
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable { onSelectMaterialId(id) }
+                        .testTag(tag)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
+                                .size(14.dp)
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(swatchColor)
-                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .border(0.75.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
                         )
-                    },
-                    modifier = Modifier
-                        .height(30.dp)
-                        .testTag(tag)
-                )
+                        Text(
+                            text = labelText,
+                            color = if (isSelected) Color.White else nameColor,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
-        FilledTonalButton(
-            onClick = onOpenAllMaterials,
-            contentPadding = PaddingValues(horizontal = 8.dp),
+        Surface(
+            color = Color(0xFF1A2333),
+            shape = RoundedCornerShape(8.dp),
             modifier = Modifier
-                .height(30.dp)
+                .minimumInteractiveComponentSize()
+                .height(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenAllMaterials)
                 .testTag("all_materials_button")
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Layers,
-                contentDescription = "All materials",
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "All",
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 9.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Layers,
+                    contentDescription = "All materials",
+                    tint = Color(0xFF93C5FD),
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "All",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color(0xFFE2E8F0),
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -1328,9 +1393,6 @@ private fun QuickMaterialStrip(
 private fun NativeToolPanel(
     state: FluidesUiState,
     onSelectTool: (ToolMode) -> Unit,
-    onQuickWater: () -> Unit,
-    onQuickWall: () -> Unit,
-    onQuickFlame: () -> Unit,
     onOpenPowderMix: () -> Unit,
     onCustomizeConcrete: () -> Unit,
     onConfigureExploder: () -> Unit,
@@ -1340,214 +1402,148 @@ private fun NativeToolPanel(
     modifier: Modifier = Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            val tools = listOf(
-                Triple(ToolMode.PEN, Icons.Rounded.Brush, "tool_pen_button"),
-                Triple(ToolMode.ERASER, Icons.Outlined.AutoFixHigh, "tool_eraser_button"),
-                Triple(ToolMode.PROBE, Icons.Rounded.Thermostat, "tool_probe_button"),
-                Triple(ToolMode.TAP, TapFaucetIcon, "tool_tap_button")
-            )
-            tools.forEachIndexed { index, (mode, icon, tag) ->
-                val isTap = mode == ToolMode.TAP
-                val tapYellow = Color(0xFFFACC15)
-                SegmentedButton(
-                    selected = state.toolMode == mode,
-                    onClick = { onSelectTool(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = tools.size),
-                    colors = if (isTap) {
-                        SegmentedButtonDefaults.colors(
-                            activeContainerColor = Color(0xFF3B2E04),
-                            activeContentColor = tapYellow
-                        )
-                    } else {
-                        SegmentedButtonDefaults.colors()
-                    },
-                    icon = {},
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag(tag)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = if (isTap) "Continuous Tap" else null,
-                            tint = if (isTap) tapYellow else androidx.compose.material3.LocalContentColor.current,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-        }
-
-        // Quick Material Shortcuts Row (Water, Brick Wall, Flame, Powder Mix + Contextual Solid Config)
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        // Consolidated Tool Bar + Contextual Chemistry Action (Mix / Concrete Color / Exploder Tune)
+        Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            item(key = "shortcut_water") {
-                val waterActive = state.selectedMaterialId == MaterialType.WATER.id && (state.toolMode == ToolMode.PEN || state.toolMode == ToolMode.TAP)
-                FilterChip(
-                    selected = waterActive,
-                    onClick = onQuickWater,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.WaterDrop,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    },
-                    label = { Text("Water", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF0284C7),
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White,
-                        labelColor = Color(0xFF38BDF8),
-                        iconColor = Color(0xFF38BDF8)
-                    ),
-                    modifier = Modifier
-                        .height(30.dp)
-                        .testTag("quick_water_shortcut_button")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                val tools = listOf(
+                    Triple(ToolMode.PEN, Icons.Rounded.Brush, "tool_pen_button"),
+                    Triple(ToolMode.ERASER, Icons.Outlined.AutoFixHigh, "tool_eraser_button"),
+                    Triple(ToolMode.PROBE, Icons.Rounded.Thermostat, "tool_probe_button"),
+                    Triple(ToolMode.TAP, TapFaucetIcon, "tool_tap_button")
                 )
-            }
-            item(key = "shortcut_wall") {
-                val wallActive = state.selectedMaterialId == MaterialType.BRICK.id && state.toolMode == ToolMode.PEN
-                FilterChip(
-                    selected = wallActive,
-                    onClick = onQuickWall,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.GridView,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    },
-                    label = { Text("Wall", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFFB43D2C),
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White,
-                        labelColor = Color(0xFFE29587),
-                        iconColor = Color(0xFFE29587)
-                    ),
-                    modifier = Modifier
-                        .height(30.dp)
-                        .testTag("quick_wall_shortcut_button")
-                )
-            }
-            item(key = "shortcut_flame") {
-                val flameActive = state.selectedMaterialId == MaterialType.FIRE.id && state.toolMode == ToolMode.PEN
-                FilterChip(
-                    selected = flameActive,
-                    onClick = onQuickFlame,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    },
-                    label = { Text("Flame", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFFEA580C),
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White,
-                        labelColor = Color(0xFFF97316),
-                        iconColor = Color(0xFFF97316)
-                    ),
-                    modifier = Modifier
-                        .height(30.dp)
-                        .testTag("quick_flame_shortcut_button")
-                )
-            }
-            item(key = "shortcut_mix") {
-                FilterChip(
-                    selected = false,
-                    onClick = onOpenPowderMix,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Grain,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    },
-                    label = { Text("Mix", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    modifier = Modifier
-                        .height(30.dp)
-                        .testTag("auto_powder_mix_shortcut_button")
-                )
-            }
-            if (state.selectedMaterialId == MaterialType.CONCRETE.id && state.toolMode == ToolMode.PEN) {
-                item(key = "shortcut_concrete_color") {
-                    val concreteSwatch = remember(state.blockConfigsVersion) {
-                        Color(BlockConfigRegistry.concreteBaseColor)
-                    }
-                    FilterChip(
-                        selected = true,
-                        onClick = onCustomizeConcrete,
-                        leadingIcon = {
+                tools.forEachIndexed { index, (mode, icon, tag) ->
+                    val isTap = mode == ToolMode.TAP
+                    val tapYellow = Color(0xFFFACC15)
+                    SegmentedButton(
+                        selected = state.toolMode == mode,
+                        onClick = { onSelectTool(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tools.size),
+                        colors = if (isTap) {
+                            SegmentedButtonDefaults.colors(
+                                activeContainerColor = Color(0xFF3B2E04),
+                                activeContentColor = tapYellow,
+                                inactiveContainerColor = Color(0xFF131924)
+                            )
+                        } else {
+                            SegmentedButtonDefaults.colors(
+                                inactiveContainerColor = Color(0xFF131924)
+                            )
+                        },
+                        icon = {},
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
+                            .testTag(tag)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = null,
+                                imageVector = icon,
+                                contentDescription = if (isTap) "Continuous Tap" else null,
+                                tint = if (isTap) tapYellow else androidx.compose.material3.LocalContentColor.current,
                                 modifier = Modifier.size(14.dp)
                             )
-                        },
-                        trailingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(concreteSwatch)
-                                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                        },
-                        label = { Text("Color", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                        modifier = Modifier
-                            .height(30.dp)
-                            .testTag("quick_concrete_color_button")
-                    )
+                        }
+                    }
                 }
             }
-            if (state.selectedMaterialId == MaterialType.EXPLODER.id && state.toolMode == ToolMode.PEN) {
-                item(key = "shortcut_exploder_config") {
-                    val power = remember(state.blockConfigsVersion) { BlockConfigRegistry.exploderPower }
-                    val sens = remember(state.blockConfigsVersion) { BlockConfigRegistry.exploderSensitivity }
-                    FilterChip(
-                        selected = true,
-                        onClick = onConfigureExploder,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        label = { Text("Tune $power/$sens", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF7F1D1D),
-                            selectedLabelColor = Color(0xFFFCA5A5),
-                            selectedLeadingIconColor = Color(0xFFFCA5A5)
-                        ),
-                        modifier = Modifier
-                            .height(30.dp)
-                            .testTag("quick_exploder_config_button")
+
+            if (state.selectedMaterialId == MaterialType.CONCRETE.id && state.toolMode == ToolMode.PEN) {
+                val concreteSwatch = remember(state.blockConfigsVersion) {
+                    Color(BlockConfigRegistry.concreteBaseColor)
+                }
+                FilterChip(
+                    selected = true,
+                    onClick = onCustomizeConcrete,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(concreteSwatch)
+                                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                        )
+                    },
+                    label = { Text("Color", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .testTag("quick_concrete_color_button")
+                )
+            } else if (state.selectedMaterialId == MaterialType.EXPLODER.id && state.toolMode == ToolMode.PEN) {
+                val power = remember(state.blockConfigsVersion) { BlockConfigRegistry.exploderPower }
+                val sens = remember(state.blockConfigsVersion) { BlockConfigRegistry.exploderSensitivity }
+                FilterChip(
+                    selected = true,
+                    onClick = onConfigureExploder,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    },
+                    label = { Text("$power/$sens", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF7F1D1D),
+                        selectedLabelColor = Color(0xFFFCA5A5),
+                        selectedLeadingIconColor = Color(0xFFFCA5A5)
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .testTag("quick_exploder_config_button")
+                )
+            }
+
+            Surface(
+                color = Color(0xFF1A2333),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenPowderMix)
+                    .testTag("auto_powder_mix_shortcut_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Grain,
+                        contentDescription = "Auto powder mix",
+                        tint = Color(0xFFA5B4FC),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Mix",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFFE2E8F0),
+                        maxLines = 1
                     )
                 }
             }
@@ -1557,31 +1553,31 @@ private fun NativeToolPanel(
             BrushSizeScale.formatBrushVolume(BrushSizeScale.volumeMlForLevel(state.brushLevel))
         }
 
-        // Single consolidated bottom control row: Brush Size badge + 50-step Slider + Info + Clear
+        // Precision Brush Size row + Info + Clear
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = MaterialTheme.shapes.small,
+                color = Color(0xFF131924),
+                shape = RoundedCornerShape(7.dp),
                 modifier = Modifier.testTag("brush_level_badge")
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "${state.brushLevel}/${BrushSizeScale.MAX_LEVEL}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFE2E8F0),
                         maxLines = 1
                     )
                     Text(
                         text = brushVolumeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = Color(0xFF94A3B8),
                         maxLines = 1
                     )
                 }
@@ -1596,43 +1592,51 @@ private fun NativeToolPanel(
                 steps = BrushSizeScale.MAX_LEVEL - BrushSizeScale.MIN_LEVEL - 1,
                 modifier = Modifier
                     .weight(1f)
-                    .height(32.dp)
+                    .height(30.dp)
                     .testTag("brush_size_slider")
             )
 
             IconButton(
                 onClick = onInspectSelected,
-                modifier = Modifier
-                    .size(34.dp)
-                    .testTag("inspect_selected_material_button")
+                modifier = Modifier.testTag("inspect_selected_material_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Info,
                     contentDescription = "Material thermodynamic specs",
-                    modifier = Modifier.size(18.dp)
+                    tint = Color(0xFF94A3B8),
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
-            OutlinedButton(
-                onClick = onRequestClear,
-                contentPadding = PaddingValues(horizontal = 8.dp),
+            Surface(
+                color = Color(0xFF281216),
+                shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(0.75.dp, Color(0xFFF87171).copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRequestClear)
                     .testTag("clear_page_button")
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteSweep,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = "Clear",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteSweep,
+                        contentDescription = null,
+                        tint = Color(0xFFFCA5A5),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFFFCA5A5),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

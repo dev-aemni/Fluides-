@@ -301,6 +301,17 @@ object FluidesScriptParser {
         reg(MaterialType.DRY_ICE.id, "dry_ice", "co2")
         reg(MaterialType.PARAFFIN_WAX.id, "paraffin_wax", "wax", "paraffin")
         reg(MaterialType.VULCANIZED_RUBBER.id, "rubber_block", "rubber", "vulcanized_rubber")
+        reg(MaterialType.MIXER.id, "mixer", "mixer_bucket")
+        reg(MaterialType.MIXER_ROTOR.id, "mixer_rotor", "mixer_impeller", "impeller")
+        reg(MaterialType.MIXER_WALL.id, "mixer_wall", "mixer_housing")
+        reg(MaterialType.WIRE.id, "wire", "copper_wire", "cu_wire")
+        reg(MaterialType.BATTERY.id, "battery", "power_cell", "cell")
+        reg(MaterialType.SWITCH.id, "switch", "power_switch", "relay")
+        reg(MaterialType.ARC_COIL.id, "arc_coil", "tesla_coil", "tesla_arc_coil")
+        reg(MaterialType.E_HEATER.id, "e_heater", "electric_heater", "heater")
+        reg(MaterialType.CRYO_COOLER.id, "cryo_cooler", "peltier_cooler", "cooler")
+        reg(MaterialType.TURBO_PUMP.id, "turbo_pump", "pump", "jet_pump")
+        reg(MaterialType.GRINDER.id, "grinder", "rotary_crusher", "crusher")
         return m
     }
 

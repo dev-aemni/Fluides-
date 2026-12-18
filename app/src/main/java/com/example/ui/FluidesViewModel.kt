@@ -51,6 +51,7 @@ import com.example.simulation.SavedFluidesScript
 import com.example.simulation.ScriptAmountUnit
 import com.example.simulation.ScriptBlockKind
 import com.example.ui.components.AutoPourItem
+import com.example.ui.components.SimulationGlBridge
 import com.example.ui.components.formatFluidVolume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -180,6 +181,8 @@ class FluidesViewModel(
         val imageBitmap: ImageBitmap
     )
 
+    val glBridge = SimulationGlBridge()
+
     @Volatile
     private var renderBitmaps = Array(2) {
         Bitmap.createBitmap(
@@ -201,18 +204,21 @@ class FluidesViewModel(
     fun currentRenderImageBitmap(): ImageBitmap = frontFrame.imageBitmap
 
     private fun publishEnginePixelsLocked() {
-        val backIdx = 1 - frontBitmapIdx
-        renderBitmaps[backIdx].setPixels(
-            engine.pixelBuffer,
-            0,
-            engine.renderWidth,
-            0,
-            0,
-            engine.renderWidth,
-            engine.renderHeight
-        )
-        frontBitmapIdx = backIdx
-        frontFrame = FrameBitmapRef(renderBitmaps[backIdx], renderImageBitmaps[backIdx])
+        glBridge.publishPixels(engine.pixelBuffer, engine.renderWidth, engine.renderHeight)
+        if (!glBridge.isAttached) {
+            val backIdx = 1 - frontBitmapIdx
+            renderBitmaps[backIdx].setPixels(
+                engine.pixelBuffer,
+                0,
+                engine.renderWidth,
+                0,
+                0,
+                engine.renderWidth,
+                engine.renderHeight
+            )
+            frontBitmapIdx = backIdx
+            frontFrame = FrameBitmapRef(renderBitmaps[backIdx], renderImageBitmaps[backIdx])
+        }
     }
 
     private fun reallocateRenderBuffersLocked(targetEngine: FluidEngine) {
@@ -251,6 +257,8 @@ class FluidesViewModel(
     private val pendingStrokes = ArrayDeque<PendingCanvasStroke>(32)
     @Volatile
     private var isTouchingCanvas = false
+    @Volatile
+    private var suppressActiveStrokeDrag = false
     @Volatile
     private var sessionRestored = false
     private var lastPeriodicSaveAtMs = 0L
@@ -540,12 +548,13 @@ class FluidesViewModel(
     }
 
     private fun startSimulationLoop() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             var fpsWindowStartNs = System.nanoTime()
             var fpsFrameCounter = 0
             var smoothedFps = 0
             var lastPublishedWasBlank = false
             var halfSpeedPhase = false
+            var hadActivitySinceLastHudSync = true
             while (isActive) {
                 val state = _uiState.value
                 if (state.isRunning && !state.showHomeMenu) {
@@ -561,23 +570,36 @@ class FluidesViewModel(
                     val targetFrameMs = if (isHalfSpeed) 20L else 8L
 
                     val nowMsBefore = System.currentTimeMillis()
-                    val hudSyncDue = (nowMsBefore - lastHudSyncAtMs >= 150L) || state.probeSample != null
+                    val hudIntervalMs = if (state.probeSample != null) 180L else 280L
+                    val hudSyncDue = (nowMsBefore - lastHudSyncAtMs >= hudIntervalMs) || state.probeSample != null
 
                     var drainedLiquidPx = 0
                     var drainedLiquidMatId: Byte? = null
                     var sawNewLiquidStroke = false
                     var didPaintAny = false
-                    var uploadedBitmap = false
+                    var uploadedFrame = false
+                    var currentProbeSnapshot: ProbeSample? = null
 
-                    val stats = withContext(Dispatchers.Default) {
-                        synchronized(engineLock) {
-                            synchronized(strokeQueueLock) {
-                                while (pendingStrokes.isNotEmpty()) {
-                                    val s = pendingStrokes.removeFirst()
-                                    val rCells = BrushSizeScale.radiusCellsForLevel(s.brushLevel)
-                                    when (s.toolMode) {
-                                        ToolMode.PEN, ToolMode.ERASER -> {
-                                            val isErase = s.toolMode == ToolMode.ERASER
+                    val stats: EngineStatsSnapshot? = synchronized(engineLock) {
+                        synchronized(strokeQueueLock) {
+                            while (pendingStrokes.isNotEmpty()) {
+                                val s = pendingStrokes.removeFirst()
+                                val rCells = BrushSizeScale.radiusCellsForLevel(s.brushLevel)
+                                when (s.toolMode) {
+                                    ToolMode.PEN, ToolMode.ERASER -> {
+                                        val isErase = s.toolMode == ToolMode.ERASER
+                                        if (s.isNewStroke) {
+                                            suppressActiveStrokeDrag = false
+                                        }
+                                        val toggledSwitch = !isErase &&
+                                            s.isNewStroke &&
+                                            s.materialId != MaterialType.MIXER.id &&
+                                            engine.sampleAt(s.fromX, s.fromY)?.materialId == MaterialType.SWITCH.id &&
+                                            engine.toggleSwitchAt(s.fromX, s.fromY) != null
+                                        if (toggledSwitch) {
+                                            suppressActiveStrokeDrag = true
+                                            didPaintAny = true
+                                        } else if (!(!isErase && !s.isNewStroke && (s.materialId == MaterialType.MIXER.id || suppressActiveStrokeDrag))) {
                                             val added = engine.paintLine(
                                                 x0 = s.fromX,
                                                 y0 = s.fromY,
@@ -598,59 +620,65 @@ class FluidesViewModel(
                                                 drainedLiquidMatId = s.materialId
                                             }
                                         }
-                                        ToolMode.TAP -> {
-                                            val selPhase = MaterialCatalog.phase(s.materialId)
-                                            val tapMat = if (selPhase == PhaseState.LIQUID || selPhase == PhaseState.POWDER) {
-                                                s.materialId
-                                            } else {
-                                                s.lastDispensableMaterialId
-                                            }
-                                            val added = engine.paintTapLine(
-                                                x0 = s.fromX,
-                                                y0 = s.fromY,
-                                                x1 = s.toX,
-                                                y1 = s.toY,
-                                                radiusCells = rCells,
-                                                dispenseMaterialId = tapMat
-                                            )
-                                            if (added > 0) didPaintAny = true
-                                        }
-                                        ToolMode.PROBE -> Unit
                                     }
+                                    ToolMode.TAP -> {
+                                        val selPhase = MaterialCatalog.phase(s.materialId)
+                                        val tapMat = if (selPhase == PhaseState.LIQUID || selPhase == PhaseState.POWDER) {
+                                            s.materialId
+                                        } else {
+                                            s.lastDispensableMaterialId
+                                        }
+                                        val added = engine.paintTapLine(
+                                            x0 = s.fromX,
+                                            y0 = s.fromY,
+                                            x1 = s.toX,
+                                            y1 = s.toY,
+                                            radiusCells = rCells,
+                                            dispenseMaterialId = tapMat
+                                        )
+                                        if (added > 0) didPaintAny = true
+                                    }
+                                    ToolMode.PROBE -> Unit
                                 }
                             }
-                            val physicsStartNs = System.nanoTime()
-                            val stepBudgetNs = 120_000_000L
-                            var executed = 0
-                            while (executed < steps) {
-                                if (executed > 0 && (System.nanoTime() - physicsStartNs) >= stepBudgetNs) break
-                                engine.step(computeStats = false)
-                                executed++
-                            }
-                            val hasRenderWork = engine.hasRenderActivity() || didPaintAny
-                            val needStats = hudSyncDue || didPaintAny || drainedLiquidPx > 0
-                            if (needStats) {
-                                engine.refreshStats()
-                            }
-                            if (hasRenderWork || !lastPublishedWasBlank) {
-                                engine.renderPixels()
-                                publishEnginePixelsLocked()
-                                lastPublishedWasBlank = !hasRenderWork
-                                uploadedBitmap = true
-                            }
-                            if (needStats) {
-                                EngineStatsSnapshot(
-                                    activeParticles = engine.activeParticleCount,
-                                    liquidParticles = engine.liquidParticleCount,
-                                    avgTempC = engine.averageTempC,
-                                    maxTempC = engine.maxTempC
-                                )
-                            } else {
-                                null
-                            }
+                        }
+                        val physicsStartNs = System.nanoTime()
+                        val stepBudgetNs = 120_000_000L
+                        var executed = 0
+                        while (executed < steps) {
+                            if (executed > 0 && (System.nanoTime() - physicsStartNs) >= stepBudgetNs) break
+                            engine.step(computeStats = false)
+                            executed++
+                        }
+                        val hasRenderWork = engine.hasRenderActivity() || didPaintAny
+                        if (hasRenderWork) hadActivitySinceLastHudSync = true
+                        val needStats = (hudSyncDue && hadActivitySinceLastHudSync) || didPaintAny || drainedLiquidPx > 0
+                        if (needStats) {
+                            engine.refreshStats()
+                            hadActivitySinceLastHudSync = hasRenderWork
+                        }
+                        if (hasRenderWork || !lastPublishedWasBlank) {
+                            engine.renderPixels()
+                            publishEnginePixelsLocked()
+                            lastPublishedWasBlank = !hasRenderWork
+                            uploadedFrame = true
+                        }
+                        if (hudSyncDue) {
+                            currentProbeSnapshot = state.probeSample?.let { p -> engine.sampleAt(p.gridX, p.gridY) }
+                        }
+                        if (needStats) {
+                            EngineStatsSnapshot(
+                                activeParticles = engine.activeParticleCount,
+                                liquidParticles = engine.liquidParticleCount,
+                                avgTempC = engine.averageTempC,
+                                maxTempC = engine.maxTempC
+                            )
+                        } else {
+                            null
                         }
                     }
-                    if (uploadedBitmap) {
+
+                    if (uploadedFrame && !glBridge.isAttached) {
                         renderFrameTick.longValue = renderFrameTick.longValue + 1L
                     }
 
@@ -672,45 +700,47 @@ class FluidesViewModel(
                     fpsFrameCounter++
                     val nowNs = System.nanoTime()
                     val fpsElapsedNs = nowNs - fpsWindowStartNs
-                    if (fpsElapsedNs >= 300_000_000L) {
+                    val fpsUpdated: Boolean
+                    if (fpsElapsedNs >= 350_000_000L) {
                         smoothedFps = ((fpsFrameCounter * 1_000_000_000.0) / fpsElapsedNs).roundToInt().coerceIn(1, 120)
                         fpsWindowStartNs = nowNs
                         fpsFrameCounter = 0
+                        fpsUpdated = true
+                    } else {
+                        fpsUpdated = false
                     }
 
                     val nowMs = System.currentTimeMillis()
-                    if (stats != null && (nowMs - lastHudSyncAtMs >= 150L || drainedLiquidPx > 0 || didPaintAny || state.probeSample != null)) {
-                        lastHudSyncAtMs = nowMs
-                        val nextFluidMl = pxToMilliliters(stats.liquidParticles)
-                        val currentProbe = state.probeSample?.let { p ->
-                            synchronized(engineLock) { engine.sampleAt(p.gridX, p.gridY) }
-                        }
+                    if (fpsUpdated || stats != null || drainedLiquidPx > 0 || didPaintAny || (hudSyncDue && state.probeSample != null)) {
+                        if (hudSyncDue) lastHudSyncAtMs = nowMs
+                        val nextFluidMl = stats?.let { pxToMilliliters(it.liquidParticles) } ?: state.totalFluidMl
                         val pourChanged = drainedLiquidPx > 0 && drainedLiquidMatId != null
-                        val fpsChanged = state.liveFps != smoothedFps
-                        val statsChanged = state.activeParticles != stats.activeParticles ||
-                            state.totalFluidMl != nextFluidMl ||
-                            kotlin.math.abs(state.avgTempC - stats.avgTempC) >= 0.4f ||
-                            kotlin.math.abs(state.maxTempC - stats.maxTempC) >= 0.5f ||
-                            currentProbe != state.probeSample ||
-                            (didPaintAny && !state.hasUnsavedChanges) ||
-                            fpsChanged
-                        if (pourChanged || statsChanged) {
+                        val fpsChanged = state.liveFps != smoothedFps && smoothedFps > 0
+                        val probeChanged = hudSyncDue && currentProbeSnapshot != state.probeSample
+                        val statsChanged = stats != null && (
+                            state.activeParticles != stats.activeParticles ||
+                                state.totalFluidMl != nextFluidMl ||
+                                kotlin.math.abs(state.avgTempC - stats.avgTempC) >= 0.4f ||
+                                kotlin.math.abs(state.maxTempC - stats.maxTempC) >= 0.5f
+                            )
+                        val unsavedChanged = didPaintAny && !state.hasUnsavedChanges
+                        if (pourChanged || statsChanged || probeChanged || unsavedChanged || fpsChanged) {
                             _uiState.update { cur ->
                                 val basePx = if (sawNewLiquidStroke || cur.activePourMaterialId != drainedLiquidMatId) 0 else cur.activePourPx
                                 val nextPourPx = if (pourChanged) basePx + drainedLiquidPx else cur.activePourPx
                                 val nextPourMatId = if (pourChanged) drainedLiquidMatId else cur.activePourMaterialId
                                 val nextPourMatEnum = nextPourMatId?.let { id -> MaterialCatalog.enumOrNull(id) ?: MaterialType.CUSTOM_FUEL_1 }
                                 cur.copy(
-                                    activeParticles = stats.activeParticles,
+                                    activeParticles = stats?.activeParticles ?: cur.activeParticles,
                                     totalFluidMl = nextFluidMl,
-                                    avgTempC = stats.avgTempC,
-                                    maxTempC = stats.maxTempC,
-                                    probeSample = currentProbe,
+                                    avgTempC = stats?.avgTempC ?: cur.avgTempC,
+                                    maxTempC = stats?.maxTempC ?: cur.maxTempC,
+                                    probeSample = if (hudSyncDue) currentProbeSnapshot else cur.probeSample,
                                     activePourPx = nextPourPx,
                                     activePourMl = pxToMilliliters(nextPourPx),
                                     activePourMaterialId = nextPourMatId,
                                     activePourMaterial = nextPourMatEnum,
-                                    liveFps = smoothedFps,
+                                    liveFps = if (smoothedFps > 0) smoothedFps else cur.liveFps,
                                     hasUnsavedChanges = cur.hasUnsavedChanges || didPaintAny
                                 )
                             }
@@ -731,6 +761,7 @@ class FluidesViewModel(
                     fpsWindowStartNs = System.nanoTime()
                     fpsFrameCounter = 0
                     smoothedFps = 0
+                    hadActivitySinceLastHudSync = true
                     delay(50L)
                 }
             }
@@ -829,48 +860,68 @@ class FluidesViewModel(
         when (state.toolMode) {
             ToolMode.PEN, ToolMode.ERASER -> {
                 val isErase = state.toolMode == ToolMode.ERASER
-                val addedPx: Int
-                synchronized(engineLock) {
-                    addedPx = engine.paintLine(
-                        x0 = fromX,
-                        y0 = fromY,
-                        x1 = toX,
-                        y1 = toY,
-                        radiusCells = BrushSizeScale.radiusCellsForLevel(state.brushLevel),
-                        materialId = activeMatId,
-                        erase = isErase
-                    )
-                    engine.renderPixels()
-                    publishEnginePixelsLocked()
+                if (isNewStroke) {
+                    suppressActiveStrokeDrag = false
                 }
-                renderFrameTick.longValue = renderFrameTick.longValue + 1L
-                val isLiquidPour = !isErase && MaterialCatalog.phase(activeMatId) == PhaseState.LIQUID
-                if (isLiquidPour && addedPx > 0) {
-                    pourHideJob?.cancel()
-                    pourHideJob = viewModelScope.launch {
-                        delay(1800L)
-                        _uiState.update {
-                            it.copy(
-                                activePourPx = 0,
-                                activePourMl = 0,
-                                activePourMaterial = null,
-                                activePourMaterialId = null
-                            )
-                        }
+                var toggledSwitch = false
+                var addedPx = 0
+                var skippedDragStamp = false
+                synchronized(engineLock) {
+                    toggledSwitch = !isErase &&
+                        isNewStroke &&
+                        activeMatId != MaterialType.MIXER.id &&
+                        engine.sampleAt(fromX, fromY)?.materialId == MaterialType.SWITCH.id &&
+                        engine.toggleSwitchAt(fromX, fromY) != null
+                    if (toggledSwitch) {
+                        suppressActiveStrokeDrag = true
+                        engine.renderPixels()
+                        publishEnginePixelsLocked()
+                    } else if (!isErase && !isNewStroke && (activeMatId == MaterialType.MIXER.id || suppressActiveStrokeDrag)) {
+                        skippedDragStamp = true
+                    } else {
+                        addedPx = engine.paintLine(
+                            x0 = fromX,
+                            y0 = fromY,
+                            x1 = toX,
+                            y1 = toY,
+                            radiusCells = BrushSizeScale.radiusCellsForLevel(state.brushLevel),
+                            materialId = activeMatId,
+                            erase = isErase
+                        )
+                        engine.renderPixels()
+                        publishEnginePixelsLocked()
                     }
                 }
-                _uiState.update {
-                    val basePourPx = if (isNewStroke || it.activePourMaterialId != activeMatId) 0 else it.activePourPx
-                    val nextPourPx = if (isLiquidPour) basePourPx + addedPx else 0
-                    val enumMatch = MaterialCatalog.enumOrNull(activeMatId) ?: MaterialType.CUSTOM_FUEL_1
-                    it.copy(
-                        activePourPx = nextPourPx,
-                        activePourMl = pxToMilliliters(nextPourPx),
-                        activePourMaterial = if (isLiquidPour && nextPourPx > 0) enumMatch else it.activePourMaterial.takeIf { !isErase && !isNewStroke && nextPourPx > 0 },
-                        activePourMaterialId = if (isLiquidPour && nextPourPx > 0) activeMatId else it.activePourMaterialId.takeIf { !isErase && !isNewStroke && nextPourPx > 0 },
-                        hasUnsavedChanges = true,
-                        frameTick = it.frameTick + 1L
-                    )
+                if (!skippedDragStamp) {
+                    if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+                    val isLiquidPour = !toggledSwitch && !isErase && MaterialCatalog.phase(activeMatId) == PhaseState.LIQUID
+                    if (isLiquidPour && addedPx > 0) {
+                        pourHideJob?.cancel()
+                        pourHideJob = viewModelScope.launch {
+                            delay(1800L)
+                            _uiState.update {
+                                it.copy(
+                                    activePourPx = 0,
+                                    activePourMl = 0,
+                                    activePourMaterial = null,
+                                    activePourMaterialId = null
+                                )
+                            }
+                        }
+                    }
+                    _uiState.update {
+                        val basePourPx = if (isNewStroke || it.activePourMaterialId != activeMatId) 0 else it.activePourPx
+                        val nextPourPx = if (isLiquidPour) basePourPx + addedPx else 0
+                        val enumMatch = MaterialCatalog.enumOrNull(activeMatId) ?: MaterialType.CUSTOM_FUEL_1
+                        it.copy(
+                            activePourPx = nextPourPx,
+                            activePourMl = pxToMilliliters(nextPourPx),
+                            activePourMaterial = if (isLiquidPour && nextPourPx > 0) enumMatch else it.activePourMaterial.takeIf { !toggledSwitch && !isErase && !isNewStroke && nextPourPx > 0 },
+                            activePourMaterialId = if (isLiquidPour && nextPourPx > 0) activeMatId else it.activePourMaterialId.takeIf { !toggledSwitch && !isErase && !isNewStroke && nextPourPx > 0 },
+                            hasUnsavedChanges = true,
+                            frameTick = it.frameTick + 1L
+                        )
+                    }
                 }
             }
             ToolMode.TAP -> {
@@ -892,7 +943,7 @@ class FluidesViewModel(
                     engine.renderPixels()
                     publishEnginePixelsLocked()
                 }
-                renderFrameTick.longValue = renderFrameTick.longValue + 1L
+                if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
                 _uiState.update {
                     it.copy(
                         hasUnsavedChanges = true,
@@ -909,6 +960,7 @@ class FluidesViewModel(
 
     fun onCanvasStrokeEnded() {
         isTouchingCanvas = false
+        suppressActiveStrokeDrag = false
         scheduleLiveSessionSave(debounceMs = 600L)
     }
 
@@ -1019,12 +1071,13 @@ class FluidesViewModel(
         val next = !_uiState.value.thermalVision
         synchronized(engineLock) {
             engine.thermalVision = next
+            engine.markAllRowsDirty()
             if (!_uiState.value.isRunning) {
                 engine.renderPixels()
                 publishEnginePixelsLocked()
             }
         }
-        if (!_uiState.value.isRunning) {
+        if (!_uiState.value.isRunning && !glBridge.isAttached) {
             renderFrameTick.longValue = renderFrameTick.longValue + 1L
         }
         _uiState.update {
@@ -1781,10 +1834,11 @@ class FluidesViewModel(
     fun updateConcreteColor(baseColor: Int) {
         BlockConfigRegistry.updateConcreteColor(getApplication(), baseColor)
         synchronized(engineLock) {
+            engine.markAllRowsDirty()
             engine.renderPixels()
             publishEnginePixelsLocked()
         }
-        renderFrameTick.longValue = renderFrameTick.longValue + 1L
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 selectedMaterial = MaterialType.CONCRETE,
@@ -1801,10 +1855,11 @@ class FluidesViewModel(
     fun resetConcreteColor() {
         BlockConfigRegistry.resetConcreteColor(getApplication())
         synchronized(engineLock) {
+            engine.markAllRowsDirty()
             engine.renderPixels()
             publishEnginePixelsLocked()
         }
-        renderFrameTick.longValue = renderFrameTick.longValue + 1L
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
         _uiState.update {
             it.copy(
                 blockConfigsVersion = it.blockConfigsVersion + 1,

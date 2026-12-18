@@ -1739,8 +1739,9 @@ class FluidEngineTest {
         for (mat in MaterialType.paletteMaterials) {
             if (mat.phase == com.example.simulation.PhaseState.SOLID && mat != MaterialType.TORCH) {
                 assertTrue(
-                    "Solid material ${mat.displayName} must belong to MaterialCategory.SOLIDS (was ${mat.category})",
-                    mat.category == com.example.simulation.MaterialCategory.SOLIDS
+                    "Solid material ${mat.displayName} must belong to MaterialCategory.SOLIDS or MACHINES (was ${mat.category})",
+                    mat.category == com.example.simulation.MaterialCategory.SOLIDS ||
+                        mat.category == com.example.simulation.MaterialCategory.MACHINES
                 )
             }
         }
@@ -2843,5 +2844,174 @@ class FluidEngineTest {
             countMaterial(carbideEng, MaterialType.CALCIUM_CARBIDE) == 0
         )
     }
+
+    @Test
+    fun mixerBucketStamps5PxHoleBlendsPowdersAndEjectsHighSpeed() {
+        val engine = FluidEngine(width = 48, height = 48)
+        val cx = 24
+        val cy = 14
+        val placed = engine.paintLine(cx, cy, cx, cy, radiusCells = 1f, materialId = MaterialType.MIXER.id)
+        assertTrue("Mixer Bucket stamp must place walls & rotors", placed > 10)
+        assertTrue("Mixer Housing must be stamped", countMaterial(engine, MaterialType.MIXER_WALL) > 10)
+        assertTrue("Mixer Impeller rotors must be stamped inside chamber", countMaterial(engine, MaterialType.MIXER_ROTOR) >= 6)
+
+        // Exact 5px bottom discharge hole (dx in -2..2 at cy + 5..7) flanked by MIXER_WALL nozzle lips at dy in 6..7
+        for (dy in 5..7) {
+            for (dx in -2..2) {
+                assertTrue(
+                    "Bottom hole cell (${cx + dx}, ${cy + dy}) must remain open",
+                    engine.types[(cy + dy) * engine.width + (cx + dx)] == MaterialType.EMPTY.id
+                )
+            }
+            if (dy >= 6) {
+                assertTrue(
+                    "Left funnel lip at (${cx - 3}, ${cy + dy}) must be MIXER_WALL",
+                    engine.types[(cy + dy) * engine.width + (cx - 3)] == MaterialType.MIXER_WALL.id
+                )
+                assertTrue(
+                    "Right funnel lip at (${cx + 3}, ${cy + dy}) must be MIXER_WALL",
+                    engine.types[(cy + dy) * engine.width + (cx + 3)] == MaterialType.MIXER_WALL.id
+                )
+            }
+        }
+
+        // Add catch floor at bottom + mixed crafting powders inside the bucket
+        for (x in 8 until 40) {
+            engine.types[44 * engine.width + x] = MaterialType.INDESTRUCTIBLE.id
+        }
+        for (y in (cy - 4)..(cy + 1)) {
+            for (x in (cx - 3)..(cx + 3)) {
+                val idx = y * engine.width + x
+                if (engine.types[idx] == MaterialType.EMPTY.id) {
+                    engine.types[idx] = when ((x + y) % 3) {
+                        0 -> MaterialType.OXIDISER_SALT.id
+                        1 -> MaterialType.CHARCOAL_DUST.id
+                        else -> MaterialType.SULFUR_POWDER.id
+                    }
+                    engine.temps[idx] = 22f
+                    engine.life[idx] = 100
+                }
+            }
+        }
+        engine.markAllRowsDirty()
+
+        var maxDownSpeed = 0f
+        repeat(45) {
+            engine.step(computeStats = false)
+            for (y in (cy + 4) until 44) {
+                for (x in (cx - 4)..(cx + 4)) {
+                    val idx = y * engine.width + x
+                    if (engine.types[idx] != MaterialType.EMPTY.id && engine.vy[idx] > maxDownSpeed) {
+                        maxDownSpeed = engine.vy[idx]
+                    }
+                }
+            }
+        }
+        var exitedBelow = 0
+        for (y in (cy + 8) until 44) {
+            for (x in 8 until 40) {
+                val id = engine.types[y * engine.width + x]
+                if (id != MaterialType.EMPTY.id && id != MaterialType.INDESTRUCTIBLE.id) {
+                    exitedBelow++
+                }
+            }
+        }
+        assertTrue(
+            "Mixer must blend & eject particles at high downward speed through the 5px hole (maxVy=$maxDownSpeed, exited=$exitedBelow)",
+            maxDownSpeed >= 2.5f && exitedBelow >= 12
+        )
+        assertTrue(
+            "Mixer agitation + blending must craft Blast Powder from trapped ingredients",
+            countMaterial(engine, MaterialType.BLAST_POWDER) >= 1
+        )
+    }
+
+    @Test
+    fun electricityCircuitBatterySwitchWiresAndMachinesWorkCorrectly() {
+        val engine = FluidEngine(width = 36, height = 24)
+        // Build closed-by-default circuit: BATTERY(4,10) -> WIRE(5..8,10) -> SWITCH(9,10) -> WIRE(10..18,10)
+        engine.paintDisc(4, 10, 0f, MaterialType.BATTERY.id)
+        for (x in 5..8) engine.paintDisc(x, 10, 0f, MaterialType.WIRE.id)
+        engine.paintDisc(9, 10, 0f, MaterialType.SWITCH.id)
+        for (x in 10..18) engine.paintDisc(x, 10, 0f, MaterialType.WIRE.id)
+
+        // Branch 1: Electric Heater at (19, 10)
+        engine.paintDisc(19, 10, 0f, MaterialType.E_HEATER.id)
+        // Branch 2: Peltier Cooler at (13, 12) connected via (12, 11)
+        engine.paintDisc(12, 11, 0f, MaterialType.WIRE.id)
+        engine.paintDisc(13, 12, 0f, MaterialType.CRYO_COOLER.id)
+        // Branch 3: Tesla Arc Coil at (15, 8) connected via (15, 9)
+        engine.paintDisc(15, 9, 0f, MaterialType.WIRE.id)
+        engine.paintDisc(15, 8, 0f, MaterialType.ARC_COIL.id)
+        // Branch 4: Rotary Crusher at (18, 11) adjacent to Brick at (19, 11)
+        engine.paintDisc(18, 11, 0f, MaterialType.GRINDER.id)
+        engine.paintDisc(19, 11, 0f, MaterialType.BRICK.id)
+        // Branch 5: Turbo Pump at (2, 10) fed by WIRE at (3, 10) -> Battery(4, 10), accelerating Water at (1, 9) downward
+        engine.paintDisc(3, 10, 0f, MaterialType.WIRE.id)
+        engine.paintDisc(2, 10, 0f, MaterialType.TURBO_PUMP.id)
+        engine.types[9 * engine.width + 1] = MaterialType.WATER.id
+        engine.temps[9 * engine.width + 1] = 22f
+
+        engine.markAllRowsDirty()
+        var sparksSeen = 0
+        var maxPumpWaterVy = 0f
+        repeat(24) {
+            engine.step(computeStats = false)
+            sparksSeen += countMaterial(engine, MaterialType.SPARK)
+            for (i in 0 until engine.size) {
+                if (engine.types[i] == MaterialType.WATER.id && engine.vy[i] > maxPumpWaterVy) {
+                    maxPumpWaterVy = engine.vy[i]
+                }
+            }
+        }
+
+        val heaterSample = engine.sampleAt(19, 10)
+        assertTrue(
+            "Connected Electric Heater must be energized (charge=${heaterSample?.electricCharge})",
+            (heaterSample?.electricCharge ?: 0) > 0
+        )
+        assertTrue(
+            "Energized Electric Heater must heat significantly (temp=${engine.temps[10 * engine.width + 19]}C)",
+            engine.temps[10 * engine.width + 19] > 150f
+        )
+        assertTrue(
+            "Energized Peltier Cooler must chill below 0C (temp=${engine.temps[12 * engine.width + 13]}C)",
+            engine.temps[12 * engine.width + 13] < 0f
+        )
+        assertTrue(
+            "Energized Rotary Crusher must pulverize Brick into Silica Sand",
+            countMaterial(engine, MaterialType.SAND) >= 1
+        )
+        assertTrue(
+            "Energized Tesla Arc Coil must discharge Spark bolts (sparks=$sparksSeen)",
+            sparksSeen > 0
+        )
+        assertTrue(
+            "Turbo Pump must accelerate Water fast downward past y=14 (maxVy=$maxPumpWaterVy)",
+            maxPumpWaterVy >= 2.5f &&
+                (15 until engine.height).any { y ->
+                    (0 until engine.width).any { x -> engine.types[y * engine.width + x] == MaterialType.WATER.id }
+                }
+        )
+
+        // Toggle Power Switch OFF and verify circuit cuts power cleanly
+        val toggledOff = engine.toggleSwitchAt(9, 10)
+        assertTrue("toggleSwitchAt must return false when switched OFF", toggledOff == false)
+        repeat(3) { engine.step(computeStats = false) }
+        val switchOffSample = engine.sampleAt(9, 10)
+        val heaterOffSample = engine.sampleAt(19, 10)
+        assertTrue("Switch sample must report switchClosed=false when OFF", switchOffSample?.switchClosed == false)
+        assertTrue("Downstream Heater charge must drop to 0 when Switch is OFF", (heaterOffSample?.electricCharge ?: -1) == 0)
+
+        // Toggle Switch back ON and confirm power restores
+        val toggledOn = engine.toggleSwitchAt(9, 10)
+        assertTrue("toggleSwitchAt must return true when switched ON", toggledOn == true)
+        repeat(2) { engine.step(computeStats = false) }
+        assertTrue(
+            "Downstream Heater charge must restore when Switch is toggled back ON",
+            (engine.sampleAt(19, 10)?.electricCharge ?: 0) > 0
+        )
+    }
 }
+
 

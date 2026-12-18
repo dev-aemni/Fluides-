@@ -307,6 +307,7 @@ object GridCodec {
                 fillRect(82, 132, 93, 137, MaterialType.CHARCOAL_DUST)
             }
         }
+        engine.markAllRowsDirty()
         engine.renderPixels()
         return engine
     }
