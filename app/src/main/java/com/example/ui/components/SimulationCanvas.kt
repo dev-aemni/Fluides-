@@ -94,6 +94,8 @@ fun SimulationCanvas(
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnStrokeEnd by rememberUpdatedState(onStrokeEnd)
+    val currentToolMode by rememberUpdatedState(toolMode)
+    val currentSelectedMaterialId by rememberUpdatedState(selectedMaterialId)
     val fallbackImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
@@ -130,9 +132,13 @@ fun SimulationCanvas(
                             return gx to gy
                         }
 
+                        val isMixerAimMode = currentToolMode == ToolMode.PEN &&
+                            currentSelectedMaterialId == MaterialType.MIXER.id
                         var prev = toGrid(down.position)
                         pointerCell = prev
-                        currentOnStroke(prev.first, prev.second, prev.first, prev.second, true)
+                        if (!isMixerAimMode) {
+                            currentOnStroke(prev.first, prev.second, prev.first, prev.second, true)
+                        }
 
                         try {
                             while (true) {
@@ -140,13 +146,18 @@ fun SimulationCanvas(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
                                     change.consume()
+                                    if (isMixerAimMode) {
+                                        currentOnStroke(prev.first, prev.second, prev.first, prev.second, true)
+                                    }
                                     break
                                 }
                                 change.consume()
                                 val next = toGrid(change.position)
                                 if (next != prev) {
                                     pointerCell = next
-                                    currentOnStroke(prev.first, prev.second, next.first, next.second, false)
+                                    if (!isMixerAimMode) {
+                                        currentOnStroke(prev.first, prev.second, next.first, next.second, false)
+                                    }
                                     prev = next
                                 }
                             }
@@ -188,24 +199,40 @@ fun SimulationCanvas(
                         style = Stroke(width = 2.dp.toPx())
                     )
                 } else if (toolMode == ToolMode.PEN && selectedMaterialId == MaterialType.MIXER.id) {
-                    val strokeW = 1.8.dp.toPx()
+                    val strokeW = 2.0.dp.toPx()
+                    val skyBlue = Color(0xFF38BDF8)
                     val outerRx = kotlin.math.min(8, (gridWidth - 3) / 2)
                     val topDy = kotlin.math.min(7, (gridHeight - 3) / 2)
-                    val left = (gx - outerRx) * cellW
-                    val right = (gx + outerRx + 1) * cellW
-                    val top = (gy - topDy) * cellH
-                    val midY = (gy + 5) * cellH
-                    val botY = (gy + 8) * cellH
-                    val holeLeft = (gx - 2) * cellW
-                    val holeRight = (gx + 3) * cellW
-                    drawLine(ringColor.copy(alpha = 0.9f), Offset(left, top), Offset(left, midY), strokeW)
-                    drawLine(ringColor.copy(alpha = 0.9f), Offset(right, top), Offset(right, midY), strokeW)
-                    drawLine(ringColor.copy(alpha = 0.9f), Offset(left, midY), Offset(holeLeft, botY), strokeW)
-                    drawLine(ringColor.copy(alpha = 0.9f), Offset(right, midY), Offset(holeRight, botY), strokeW)
+                    val cxClamped = gx.coerceIn(outerRx, (gridWidth - 1 - outerRx).coerceAtLeast(outerRx))
+                    val cyClamped = gy.coerceIn(topDy, (gridHeight - 8).coerceAtLeast(topDy))
+                    val left = (cxClamped - outerRx) * cellW
+                    val right = (cxClamped + outerRx + 1) * cellW
+                    val top = (cyClamped - topDy) * cellH
+                    val midY = (cyClamped + 5) * cellH
+                    val botY = (cyClamped + 8) * cellH
+                    val holeLeft = cxClamped * cellW
+                    val holeRight = (cxClamped + 2) * cellW
+                    drawLine(skyBlue.copy(alpha = 0.95f), Offset(left, top), Offset(left, midY), strokeW)
+                    drawLine(skyBlue.copy(alpha = 0.95f), Offset(right, top), Offset(right, midY), strokeW)
+                    drawLine(skyBlue.copy(alpha = 0.95f), Offset(left, midY), Offset(holeLeft, botY), strokeW)
+                    drawLine(skyBlue.copy(alpha = 0.95f), Offset(right, midY), Offset(holeRight, botY), strokeW)
                     drawRect(
-                        color = Color(0xFF67E8F9).copy(alpha = 0.35f),
+                        color = Color(0xFF67E8F9).copy(alpha = 0.55f),
                         topLeft = Offset(holeLeft, midY),
                         size = Size(holeRight - holeLeft, botY - midY),
+                        style = Stroke(width = 1.4.dp.toPx())
+                    )
+                    // Interior impeller rotor hints
+                    drawCircle(
+                        color = Color(0xFF67E8F9).copy(alpha = 0.7f),
+                        radius = cellW * 1.15f,
+                        center = Offset((cxClamped - 4f) * cellW, cyClamped * cellH),
+                        style = Stroke(width = 1.2.dp.toPx())
+                    )
+                    drawCircle(
+                        color = Color(0xFF67E8F9).copy(alpha = 0.7f),
+                        radius = cellW * 1.15f,
+                        center = Offset((cxClamped + 5f) * cellW, cyClamped * cellH),
                         style = Stroke(width = 1.2.dp.toPx())
                     )
                 } else {
@@ -252,6 +279,26 @@ fun SimulationCanvas(
                         )
                     }
                 )
+            }
+
+            AnimatedVisibility(
+                visible = pointerCell != null && toolMode == ToolMode.PEN && selectedMaterialId == MaterialType.MIXER.id,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    color = Color(0xFF082F49).copy(alpha = 0.92f),
+                    tonalElevation = 4.dp,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.testTag("mixer_aim_preview_badge")
+                ) {
+                    Text(
+                        text = "Move to aim Mixer (2px) • Release to place",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF7DD3FC),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
             }
 
             AnimatedVisibility(

@@ -553,21 +553,25 @@ class FluidesViewModel(
             var fpsFrameCounter = 0
             var smoothedFps = 0
             var lastPublishedWasBlank = false
-            var halfSpeedPhase = false
+            var lastLoopStepNs = System.nanoTime()
+            var stepAccumulator = 1.0
             var hadActivitySinceLastHudSync = true
             while (isActive) {
                 val state = _uiState.value
                 if (state.isRunning && !state.showHomeMenu) {
                     val frameStartNs = System.nanoTime()
-                    val speed = state.speedMultiplier
-                    val isHalfSpeed = speed < 0.75f
-                    val steps = if (isHalfSpeed) {
-                        halfSpeedPhase = !halfSpeedPhase
-                        if (halfSpeedPhase) 1 else 0
-                    } else {
-                        speed.roundToInt().coerceIn(1, 4)
+                    val dtSec = ((frameStartNs - lastLoopStepNs).coerceIn(1_000_000L, 80_000_000L)) / 1_000_000_000.0
+                    lastLoopStepNs = frameStartNs
+                    val speed = state.speedMultiplier.coerceIn(0.5f, 4.0f).toDouble()
+                    // Calibrated physical baseline: 1.0x = 26 steps/sec, 0.5x = 13 steps/sec,
+                    // 2.0x = 52 steps/sec, 3.0x = 78 steps/sec, 4.0x = 104 steps/sec.
+                    val baseStepsPerSecond = 26.0
+                    stepAccumulator = (stepAccumulator + dtSec * baseStepsPerSecond * speed).coerceAtMost(4.0)
+                    val steps = stepAccumulator.toInt().coerceIn(0, 4)
+                    if (steps > 0) {
+                        stepAccumulator -= steps
                     }
-                    val targetFrameMs = if (isHalfSpeed) 20L else 8L
+                    val targetFrameMs = 16L
 
                     val nowMsBefore = System.currentTimeMillis()
                     val hudIntervalMs = if (state.probeSample != null) 180L else 280L
@@ -657,7 +661,7 @@ class FluidesViewModel(
                             engine.refreshStats()
                             hadActivitySinceLastHudSync = hasRenderWork
                         }
-                        if (hasRenderWork || !lastPublishedWasBlank) {
+                        if ((executed > 0 && hasRenderWork) || didPaintAny || !lastPublishedWasBlank) {
                             engine.renderPixels()
                             publishEnginePixelsLocked()
                             lastPublishedWasBlank = !hasRenderWork
@@ -758,7 +762,9 @@ class FluidesViewModel(
                     if (state.liveFps != 0) {
                         _uiState.update { it.copy(liveFps = 0) }
                     }
-                    fpsWindowStartNs = System.nanoTime()
+                    lastLoopStepNs = System.nanoTime()
+                    stepAccumulator = 1.0
+                    fpsWindowStartNs = lastLoopStepNs
                     fpsFrameCounter = 0
                     smoothedFps = 0
                     hadActivitySinceLastHudSync = true

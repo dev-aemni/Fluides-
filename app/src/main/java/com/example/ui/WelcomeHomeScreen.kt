@@ -53,8 +53,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +81,7 @@ import com.example.R
 import com.example.data.GridCodec
 import com.example.data.SimulationPageEntity
 import com.example.simulation.AppReleaseInfo
+import com.example.ui.components.CompactSearchField
 import com.example.ui.components.gravityLabel
 import com.example.ui.theme.NeumorphDarkRim
 import com.example.ui.theme.NeumorphLightRim
@@ -136,6 +139,15 @@ fun WelcomeHomeScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val dateFormat = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
+    var projectQuery by remember { mutableStateOf("") }
+    val filteredPages = remember(pages, projectQuery) {
+        val q = projectQuery.trim()
+        if (q.isEmpty()) pages
+        else pages.filter { page ->
+            page.name.contains(q, ignoreCase = true) ||
+                page.notes.contains(q, ignoreCase = true)
+        }
+    }
 
     LaunchedEffect(statusBanner) {
         if (statusBanner != null) {
@@ -435,6 +447,20 @@ fun WelcomeHomeScreen(
                     }
                 }
 
+                if (pages.isNotEmpty()) {
+                    item(key = "projects_search") {
+                        CompactSearchField(
+                            query = projectQuery,
+                            onQueryChange = { projectQuery = it },
+                            placeholder = "Search saved projects...",
+                            testTagName = "home_pages_search_input",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 680.dp)
+                        )
+                    }
+                }
+
                 if (pages.isEmpty()) {
                     item(key = "empty_projects") {
                         Surface(
@@ -475,8 +501,17 @@ fun WelcomeHomeScreen(
                             }
                         }
                     }
+                } else if (filteredPages.isEmpty()) {
+                    item(key = "empty_project_search") {
+                        Text(
+                            text = "No saved projects match \"$projectQuery\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
                 } else {
-                    items(pages, key = { it.id }) { page ->
+                    items(filteredPages, key = { it.id }) { page ->
                         val isActive = page.id == activePage?.id
                         CompactSavedProjectCard(
                             page = page,

@@ -89,9 +89,23 @@ fun MaterialPaletteSheet(
         )
     }
     var selectedCategory by remember { mutableStateOf<MaterialCategory?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    val trimmedQuery = searchQuery.trim()
 
-    val allIdsByCategory = remember(customFuelSpecs) {
-        MaterialCatalog.allPaletteIds().groupBy { MaterialCatalog.category(it) }
+    val allIdsByCategory = remember(customFuelSpecs, trimmedQuery) {
+        val baseIds = MaterialCatalog.allPaletteIds()
+        val filtered = if (trimmedQuery.isEmpty()) {
+            baseIds
+        } else {
+            baseIds.filter { id ->
+                MaterialCatalog.displayName(id).contains(trimmedQuery, ignoreCase = true) ||
+                    MaterialCatalog.formula(id).contains(trimmedQuery, ignoreCase = true) ||
+                    MaterialCatalog.category(id).label.contains(trimmedQuery, ignoreCase = true) ||
+                    (MaterialCatalog.flameabilityCode(id)?.contains(trimmedQuery, ignoreCase = true) == true) ||
+                    MaterialCatalog.description(id).contains(trimmedQuery, ignoreCase = true)
+            }
+        }
+        filtered.groupBy { MaterialCatalog.category(it) }
     }
 
     ModalBottomSheet(
@@ -113,6 +127,14 @@ fun MaterialPaletteSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+            )
+
+            CompactSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search items, formulas, XX/YY or machines...",
+                testTagName = "palette_search_input",
+                modifier = Modifier.padding(bottom = 8.dp)
             )
 
             LazyRow(
@@ -143,12 +165,23 @@ fun MaterialPaletteSheet(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(450.dp)
+                    .height(430.dp)
             ) {
                 val visibleCategories = if (selectedCategory != null) listOf(selectedCategory!!) else categories
+                val totalVisibleMatches = visibleCategories.sumOf { allIdsByCategory[it]?.size ?: 0 }
+                if (trimmedQuery.isNotEmpty() && totalVisibleMatches == 0) {
+                    item(key = "no_matches") {
+                        Text(
+                            text = "No materials match \"$trimmedQuery\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    }
+                }
                 visibleCategories.forEach { category ->
                     val matIds = allIdsByCategory[category].orEmpty()
-                    if (matIds.isNotEmpty() || category == MaterialCategory.CUSTOM_FUELS) {
+                    if (matIds.isNotEmpty() || (category == MaterialCategory.CUSTOM_FUELS && trimmedQuery.isEmpty())) {
                         item(key = "header_${category.name}") {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -233,17 +266,21 @@ private fun MaterialRowCard(
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(accentCol, baseCol)
+                if (isMachineMaterialId(materialId)) {
+                    MachineIconBadge(materialId = materialId, size = 36.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentCol, baseCol)
+                                )
                             )
-                        )
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                )
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
+                }
             },
             headlineContent = {
                 Row(

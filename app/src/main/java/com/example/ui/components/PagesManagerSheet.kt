@@ -33,6 +33,10 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,6 +62,15 @@ fun PagesManagerSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dateFormat = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+    var searchQuery by remember { mutableStateOf("") }
+    val trimmedQuery = searchQuery.trim()
+    val filteredPages = remember(pages, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) pages
+        else pages.filter {
+            it.name.contains(trimmedQuery, ignoreCase = true) ||
+                it.notes.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -100,7 +113,17 @@ fun PagesManagerSheet(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+
+            if (pages.isNotEmpty()) {
+                CompactSearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search saved pages & notes...",
+                    testTagName = "pages_search_input",
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
 
             if (pages.isEmpty()) {
                 Card(
@@ -132,15 +155,22 @@ fun PagesManagerSheet(
                         )
                     }
                 }
+            } else if (filteredPages.isEmpty()) {
+                Text(
+                    text = "No pages match \"$trimmedQuery\".",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(420.dp)
+                        .height(400.dp)
                 ) {
-                    items(pages, key = { it.id }) { page ->
+                    items(filteredPages, key = { it.id }) { page ->
                         val isActive = page.id == activePageId
                         OutlinedCard(
                             onClick = { onSelectPage(page) },

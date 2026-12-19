@@ -467,13 +467,17 @@ fun MaterialSpecsDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(MaterialCatalog.composeBaseColor(materialId))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                )
+                if (isMachineMaterialId(materialId)) {
+                    MachineIconBadge(materialId = materialId, size = 32.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialCatalog.composeBaseColor(materialId))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(

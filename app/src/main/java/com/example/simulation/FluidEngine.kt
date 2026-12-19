@@ -382,6 +382,9 @@ class FluidEngine(
                 id == MaterialType.MIXER_WALL.id || id == MaterialType.ARC_COIL.id ||
                 id == MaterialType.E_HEATER.id || id == MaterialType.CRYO_COOLER.id ||
                 id == MaterialType.TURBO_PUMP.id || id == MaterialType.GRINDER.id ||
+                id == MaterialType.CONVEYOR_R.id || id == MaterialType.CONVEYOR_L.id ||
+                id == MaterialType.VACUUM_FAN.id || id == MaterialType.CENTRIFUGE.id ||
+                id == MaterialType.SOLAR_CELL.id ||
                 id == MaterialType.COPPER_WALL.id || id == MaterialType.STEEL.id ||
                 id == MaterialType.SOLID_ALUMINUM.id || id == MaterialType.SOLID_GOLD.id ||
                 id == MaterialType.SOLID_TITANIUM.id || id == MaterialType.LEAD.id ||
@@ -395,7 +398,10 @@ class FluidEngine(
             matIsMachine[idInt] = id == MaterialType.BATTERY.id || id == MaterialType.MIXER_ROTOR.id ||
                 id == MaterialType.ARC_COIL.id || id == MaterialType.E_HEATER.id ||
                 id == MaterialType.CRYO_COOLER.id || id == MaterialType.TURBO_PUMP.id ||
-                id == MaterialType.GRINDER.id || id == MaterialType.SWITCH.id || id == MaterialType.WIRE.id
+                id == MaterialType.GRINDER.id || id == MaterialType.SWITCH.id || id == MaterialType.WIRE.id ||
+                id == MaterialType.CONVEYOR_R.id || id == MaterialType.CONVEYOR_L.id ||
+                id == MaterialType.VACUUM_FAN.id || id == MaterialType.CENTRIFUGE.id ||
+                id == MaterialType.SOLAR_CELL.id
         }
         val noneOrd = MiscibilityGroup.NONE.ordinal
         val amphOrd = MiscibilityGroup.AMPHIPHILIC.ordinal
@@ -802,7 +808,7 @@ class FluidEngine(
 
     /**
      * Stamps a Mixer Bucket machine structure with motorized interior impellers
-     * and an exact 5px (5-cell) wide bottom discharge hole at (cx - 2 .. cx + 2).
+     * and an exact 2px (2-cell) wide bottom discharge hole at (cx .. cx + 1).
      */
     fun paintMixerBucket(centerX: Int, centerY: Int): Int {
         ensureMaterialCache()
@@ -847,14 +853,14 @@ class FluidEngine(
             markRowNeighborhoodDirty(y)
         }
 
-        // Clear chamber interior + exact 5px center chute so powders/fluids flow straight out cleanly
+        // Clear chamber interior + exact 2px center spout (dx in 0..1) so powders/fluids eject cleanly
         for (dy in topDy..botDy) {
             val y = cy + dy
             if (y !in 0 until h) continue
             for (dx in -(outerRx - 1)..(outerRx - 1)) {
                 val x = cx + dx
                 if (x in 0 until w) {
-                    if (dy >= 5 && abs(dx) <= 2) {
+                    if ((dy >= 6 && (dx == 0 || dx == 1)) || (dy == 5 && dx in -1..2)) {
                         clearCell(y * w + x)
                     } else if (dy < 5) {
                         clearInteriorCell(x, y)
@@ -869,21 +875,27 @@ class FluidEngine(
             setSolidCell(cx - outerRx, y, MaterialType.MIXER_WALL.id)
             setSolidCell(cx + outerRx, y, MaterialType.MIXER_WALL.id)
         }
-        // Funnel shoulders converging cleanly to an exact 5px bottom hole (dx in -2..2)
-        for (dx in 4..outerRx) {
+        // Funnel shoulders converging cleanly to an exact 2px bottom discharge hole (dx in 0..1)
+        for (dx in 2..outerRx) {
             setSolidCell(cx - dx, cy + 5, MaterialType.MIXER_WALL.id)
+        }
+        for (dx in 3..outerRx) {
             setSolidCell(cx + dx, cy + 5, MaterialType.MIXER_WALL.id)
         }
-        for (dx in 3..(outerRx - 1).coerceAtLeast(3)) {
+        for (dx in 1..(outerRx - 1).coerceAtLeast(2)) {
             setSolidCell(cx - dx, cy + 6, MaterialType.MIXER_WALL.id)
+        }
+        for (dx in 2..(outerRx - 1).coerceAtLeast(2)) {
             setSolidCell(cx + dx, cy + 6, MaterialType.MIXER_WALL.id)
         }
-        for (dx in 3..min(5, outerRx - 1)) {
+        for (dx in 1..min(4, outerRx - 1)) {
             setSolidCell(cx - dx, cy + 7, MaterialType.MIXER_WALL.id)
+        }
+        for (dx in 2..min(5, outerRx - 1)) {
             setSolidCell(cx + dx, cy + 7, MaterialType.MIXER_WALL.id)
         }
 
-        // Interior motorized impeller blades (MIXER_ROTOR) flanking the center 5px chute
+        // Interior motorized impeller blades (MIXER_ROTOR) flanking the center 2px chute
         if (outerRx >= 6) {
             for (dx in listOf(-5, -4, 4, 5)) {
                 if (abs(dx) < outerRx) setSolidCell(cx + dx, cy - 1, MaterialType.MIXER_ROTOR.id)
@@ -892,7 +904,7 @@ class FluidEngine(
                 if (abs(dx) < outerRx) setSolidCell(cx + dx, cy + 2, MaterialType.MIXER_ROTOR.id)
             }
         }
-        setSolidCell(cx - 3, cy + 4, MaterialType.MIXER_ROTOR.id)
+        setSolidCell(cx - 2, cy + 4, MaterialType.MIXER_ROTOR.id)
         setSolidCell(cx + 3, cy + 4, MaterialType.MIXER_ROTOR.id)
         return added
     }
@@ -1571,13 +1583,18 @@ class FluidEngine(
     private fun isCircuitLinkConductor(id: Byte, idx: Int): Boolean = when (id) {
         MaterialType.WIRE.id,
         MaterialType.BATTERY.id,
+        MaterialType.SOLAR_CELL.id,
         MaterialType.MIXER_ROTOR.id,
         MaterialType.MIXER_WALL.id,
         MaterialType.ARC_COIL.id,
         MaterialType.E_HEATER.id,
         MaterialType.CRYO_COOLER.id,
         MaterialType.TURBO_PUMP.id,
-        MaterialType.GRINDER.id -> true
+        MaterialType.GRINDER.id,
+        MaterialType.CONVEYOR_R.id,
+        MaterialType.CONVEYOR_L.id,
+        MaterialType.VACUUM_FAN.id,
+        MaterialType.CENTRIFUGE.id -> true
         MaterialType.SWITCH.id -> life[idx].toInt() != 0
         else -> false
     }
@@ -1617,21 +1634,38 @@ class FluidEngine(
         var tail = 0
         var qCount = 0
         var hasElectricParts = false
-        var hasBattery = false
+        var hasPowerSource = false
 
         val batId = MaterialType.BATTERY.id
+        val solarId = MaterialType.SOLAR_CELL.id
         for (i in 0 until nTotal) {
             val id = types[i]
             if (id == MaterialType.EMPTY.id) continue
             val idInt = id.toInt() and 0xFF
             if (id == batId) {
                 hasElectricParts = true
-                hasBattery = true
+                hasPowerSource = true
                 electricCharge[i] = 15
                 if (qCount < nTotal) {
                     electricQueue[tail] = i
                     tail = if (tail + 1 >= nTotal) 0 else tail + 1
                     qCount++
+                }
+            } else if (id == solarId) {
+                hasElectricParts = true
+                val sy = i / w
+                val sx = i - sy * w
+                if (isSolarCellIlluminated(sx, sy)) {
+                    life[i] = 1
+                    hasPowerSource = true
+                    electricCharge[i] = 12
+                    if (qCount < nTotal) {
+                        electricQueue[tail] = i
+                        tail = if (tail + 1 >= nTotal) 0 else tail + 1
+                        qCount++
+                    }
+                } else {
+                    life[i] = 0
                 }
             } else if (matIsMachine[idInt] || matIsConductor[idInt]) {
                 hasElectricParts = true
@@ -1642,7 +1676,7 @@ class FluidEngine(
             return
         }
 
-        if (hasBattery) {
+        if (hasPowerSource) {
             while (qCount > 0) {
                 val cur = electricQueue[head]
                 head = if (head + 1 >= nTotal) 0 else head + 1
@@ -1697,7 +1731,12 @@ class FluidEngine(
                     if (charge > 0 || !applyMachines ||
                         matId == MaterialType.MIXER_ROTOR.id ||
                         matId == MaterialType.GRINDER.id ||
-                        matId == MaterialType.TURBO_PUMP.id
+                        matId == MaterialType.TURBO_PUMP.id ||
+                        matId == MaterialType.CONVEYOR_R.id ||
+                        matId == MaterialType.CONVEYOR_L.id ||
+                        matId == MaterialType.VACUUM_FAN.id ||
+                        matId == MaterialType.CENTRIFUGE.id ||
+                        matId == MaterialType.SOLAR_CELL.id
                     ) {
                         markRowNeighborhoodDirty(y)
                     }
@@ -1718,6 +1757,10 @@ class FluidEngine(
                     MaterialType.CRYO_COOLER.id -> if (charge > 0) stepCryoCoolerCell(x, y, idx)
                     MaterialType.ARC_COIL.id -> if (charge > 0) stepArcCoilCell(x, y, idx, charge)
                     MaterialType.GRINDER.id -> stepGrinderCell(x, y, charge > 0, downDx, downDy)
+                    MaterialType.CONVEYOR_R.id -> stepConveyorCell(x, y, dir = 1, powered = charge > 0)
+                    MaterialType.CONVEYOR_L.id -> stepConveyorCell(x, y, dir = -1, powered = charge > 0)
+                    MaterialType.VACUUM_FAN.id -> stepVacuumFanCell(x, y, powered = charge > 0)
+                    MaterialType.CENTRIFUGE.id -> stepCentrifugeCell(x, y, powered = charge > 0)
                 }
             }
         }
@@ -1982,6 +2025,178 @@ class FluidEngine(
                             kind = FX_KIND_SPARKLE
                         )
                     }
+                }
+            }
+        }
+    }
+
+    private fun isSolarCellIlluminated(cx: Int, cy: Int): Boolean {
+        val w = width
+        val h = height
+        val emptyId = MaterialType.EMPTY.id
+        val solarId = MaterialType.SOLAR_CELL.id
+        val wireId = MaterialType.WIRE.id
+        val glassId = MaterialType.GLASS.id
+        val ceramicId = MaterialType.CERAMIC.id
+        val iceId = MaterialType.ICE.id
+        val solidOrd = PhaseState.SOLID.ordinal
+        val powOrd = PhaseState.POWDER.ordinal
+
+        // 1. Check optical flame / spark / lava glow in immediate vicinity
+        for (oy in -3..3) {
+            val ny = cy + oy
+            if (ny !in 0 until h) continue
+            val rowOff = ny * w
+            for (ox in -3..3) {
+                if (ox == 0 && oy == 0) continue
+                val nx = cx + ox
+                if (nx !in 0 until w) continue
+                val nId = types[rowOff + nx]
+                if (nId == MaterialType.FIRE.id ||
+                    nId == MaterialType.BLUE_FLAME.id ||
+                    nId == MaterialType.CHEMICAL_FLAME.id ||
+                    nId == MaterialType.SPARK.id ||
+                    nId == MaterialType.ROCKET_PLUME.id ||
+                    nId == MaterialType.LAVA.id
+                ) {
+                    return true
+                }
+            }
+        }
+
+        // 2. Check straight upward overhead daylight ray (passes air, gases, transparent solids, stacked solar cells)
+        var y = cy - 1
+        while (y >= 0) {
+            val id = types[y * w + cx]
+            if (id != emptyId && id != solarId && id != glassId && id != ceramicId && id != iceId && id != wireId) {
+                val ph = matPhaseOrd[id.toInt() and 0xFF]
+                if (ph == solidOrd || ph == powOrd || ph == PhaseState.LIQUID.ordinal) {
+                    return false
+                }
+            }
+            y--
+        }
+        return true
+    }
+
+    private fun stepConveyorCell(cx: Int, cy: Int, dir: Int, powered: Boolean) {
+        val w = width
+        val h = height
+        val emptyId = MaterialType.EMPTY.id
+        val powOrd = PhaseState.POWDER.ordinal
+        val liqOrd = PhaseState.LIQUID.ordinal
+        val gasOrd = PhaseState.GAS.ordinal
+        val speed = if (powered) 3.10f else 1.85f
+
+        for (dy in -2..0) {
+            val ty = cy + dy
+            if (ty !in 0 until h) continue
+            rowHasMover[ty] = true
+            markRowNeighborhoodDirty(ty)
+            for (dx in -1..1) {
+                val tx = cx + dx
+                if (tx !in 0 until w) continue
+                val tIdx = ty * w + tx
+                val tId = types[tIdx]
+                if (tId == emptyId) continue
+                val ph = matPhaseOrd[tId.toInt() and 0xFF]
+                if (ph != powOrd && ph != liqOrd) continue
+                vx[tIdx] = (vx[tIdx] * 0.30f + dir * speed).coerceIn(-3.6f, 3.6f)
+                fracX[tIdx] = (fracX[tIdx] + dir * (if (powered) 0.85f else 0.50f)).coerceIn(-0.95f, 0.95f)
+                val pushX = tx + dir
+                if (pushX in 0 until w && stampedTick[tIdx] != tickCounter) {
+                    val pushIdx = ty * w + pushX
+                    val pushId = types[pushIdx]
+                    if (pushId == emptyId || matPhaseOrd[pushId.toInt() and 0xFF] == gasOrd) {
+                        swapCells(tIdx, pushIdx)
+                        stampedTick[pushIdx] = tickCounter
+                        vx[pushIdx] = (vx[pushIdx] * 0.35f + dir * speed).coerceIn(-3.6f, 3.6f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stepVacuumFanCell(cx: Int, cy: Int, powered: Boolean) {
+        val w = width
+        val h = height
+        val emptyId = MaterialType.EMPTY.id
+        val solidOrd = PhaseState.SOLID.ordinal
+        val gasOrd = PhaseState.GAS.ordinal
+        val liftJet = if (powered) 3.50f else 2.20f
+
+        for (dy in -6..3) {
+            val ty = cy + dy
+            if (ty !in 0 until h) continue
+            rowHasMover[ty] = true
+            markRowNeighborhoodDirty(ty)
+            for (dx in -1..1) {
+                val tx = cx + dx
+                if (tx !in 0 until w) continue
+                val tIdx = ty * w + tx
+                val tId = types[tIdx]
+                if (tId == emptyId) continue
+                val ph = matPhaseOrd[tId.toInt() and 0xFF]
+                if (ph == solidOrd) continue
+                val targetVy = -liftJet
+                vy[tIdx] = (vy[tIdx] * 0.30f + targetVy * 0.70f).coerceIn(-3.6f, 3.6f)
+                if (dx != 0) {
+                    vx[tIdx] = (vx[tIdx] * 0.55f - dx * 0.65f).coerceIn(-2.8f, 2.8f)
+                }
+                fracY[tIdx] = min(fracY[tIdx], -0.82f)
+                if (ty > 0 && stampedTick[tIdx] != tickCounter) {
+                    val aboveIdx = (ty - 1) * w + tx
+                    val aboveId = types[aboveIdx]
+                    if (aboveId == emptyId || matPhaseOrd[aboveId.toInt() and 0xFF] == gasOrd) {
+                        swapCells(tIdx, aboveIdx)
+                        stampedTick[aboveIdx] = tickCounter
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stepCentrifugeCell(cx: Int, cy: Int, powered: Boolean) {
+        val w = width
+        val h = height
+        val r = if (powered) 2 else 1
+        val emptyId = MaterialType.EMPTY.id
+        val liqOrd = PhaseState.LIQUID.ordinal
+        val powOrd = PhaseState.POWDER.ordinal
+        val gasOrd = PhaseState.GAS.ordinal
+
+        for (dy in -r..r) {
+            val tyTop = cy + dy
+            val tyBot = tyTop + 1
+            if (tyTop !in 0 until h || tyBot !in 0 until h) continue
+            rowHasMover[tyTop] = true
+            rowHasMover[tyBot] = true
+            markRowNeighborhoodDirty(tyTop)
+            markRowNeighborhoodDirty(tyBot)
+            for (dx in -r..r) {
+                val tx = cx + dx
+                if (tx !in 0 until w) continue
+                val topIdx = tyTop * w + tx
+                val botIdx = tyBot * w + tx
+                val topId = types[topIdx]
+                val botId = types[botIdx]
+                if (topId == emptyId || botId == emptyId || topId == botId) continue
+                val topPh = matPhaseOrd[topId.toInt() and 0xFF]
+                val botPh = matPhaseOrd[botId.toInt() and 0xFF]
+                val topFluidOrPow = topPh == liqOrd || topPh == powOrd
+                val botFluidOrPow = botPh == liqOrd || botPh == powOrd
+                if (topFluidOrPow && botFluidOrPow) {
+                    val dTop = effectiveCellDensity(topIdx, topId)
+                    val dBot = effectiveCellDensity(botIdx, botId)
+                    if (dTop > dBot + 0.02f) {
+                        swapCells(topIdx, botIdx)
+                        if (powered) {
+                            vy[botIdx] = max(vy[botIdx], 1.2f)
+                            vy[topIdx] = min(vy[topIdx], -1.0f)
+                        }
+                    }
+                } else if (topFluidOrPow && botPh == gasOrd) {
+                    swapCells(topIdx, botIdx)
                 }
             }
         }
@@ -2757,7 +2972,9 @@ class FluidEngine(
             MaterialType.INDESTRUCTIBLE.id, MaterialType.TAP.id,
             MaterialType.MIXER_WALL.id, MaterialType.MIXER_ROTOR.id,
             MaterialType.BATTERY.id, MaterialType.SWITCH.id, MaterialType.ARC_COIL.id,
-            MaterialType.E_HEATER.id, MaterialType.CRYO_COOLER.id, MaterialType.TURBO_PUMP.id, MaterialType.GRINDER.id -> {
+            MaterialType.E_HEATER.id, MaterialType.CRYO_COOLER.id, MaterialType.TURBO_PUMP.id, MaterialType.GRINDER.id,
+            MaterialType.CONVEYOR_R.id, MaterialType.CONVEYOR_L.id, MaterialType.VACUUM_FAN.id,
+            MaterialType.CENTRIFUGE.id, MaterialType.SOLAR_CELL.id -> {
                 burning[idx] = false
                 return true
             }
@@ -6541,6 +6758,55 @@ class FluidEngine(
                     tooth == 0 -> matAccentColor[matIdInt]
                     tooth == 2 -> lerpColor(matBaseColor[matIdInt], 0xFF0F172A.toInt(), 0.48f)
                     else -> matBaseColor[matIdInt]
+                }
+            }
+            MaterialType.CONVEYOR_R.id -> {
+                val phase = (x - (tickCounter shr (if (charge > 0) 0 else 1))) and 3
+                val chevron = (phase == 0 && (y and 1) == 0) || (phase == 1 && (y and 1) == 1)
+                when {
+                    chevron && charge > 0 -> 0xFF67E8F9.toInt()
+                    chevron -> matAccentColor[matIdInt]
+                    (y and 3) == 0 -> lerpColor(matBaseColor[matIdInt], 0xFF0F172A.toInt(), 0.42f)
+                    else -> matBaseColor[matIdInt]
+                }
+            }
+            MaterialType.CONVEYOR_L.id -> {
+                val phase = (x + (tickCounter shr (if (charge > 0) 0 else 1))) and 3
+                val chevron = (phase == 0 && (y and 1) == 0) || (phase == 1 && (y and 1) == 1)
+                when {
+                    chevron && charge > 0 -> 0xFFFDE047.toInt()
+                    chevron -> matAccentColor[matIdInt]
+                    (y and 3) == 0 -> lerpColor(matBaseColor[matIdInt], 0xFF0F172A.toInt(), 0.42f)
+                    else -> matBaseColor[matIdInt]
+                }
+            }
+            MaterialType.VACUUM_FAN.id -> {
+                val scroll = (y + (tickCounter shr (if (charge > 0) 0 else 1))) and 3
+                val blade = (scroll == 0) || (scroll == 1 && (x and 1) == 0)
+                when {
+                    blade && charge > 0 -> 0xFF67E8F9.toInt()
+                    blade -> matAccentColor[matIdInt]
+                    else -> matBaseColor[matIdInt]
+                }
+            }
+            MaterialType.CENTRIFUGE.id -> {
+                val swirl = ((x * 5 - y * 3 + tickCounter * (if (charge > 0) 2 else 1)) and 3)
+                when {
+                    swirl == 0 && charge > 0 -> 0xFFE9D5FF.toInt()
+                    swirl == 0 -> matAccentColor[matIdInt]
+                    swirl == 2 -> lerpColor(matBaseColor[matIdInt], 0xFF1E1B4B.toInt(), 0.50f)
+                    else -> matBaseColor[matIdInt]
+                }
+            }
+            MaterialType.SOLAR_CELL.id -> {
+                val lit = life[idx].toInt() != 0
+                val gridLine = (x and 3) == 0 || (y and 3) == 0
+                val glint = lit && ((x + y + (tickCounter shr 2)) and 7) == 0
+                when {
+                    glint -> 0xFFFEF08A.toInt()
+                    gridLine -> if (lit) 0xFF38BDF8.toInt() else 0xFF475569.toInt()
+                    lit -> 0xFF1D4ED8.toInt()
+                    else -> 0xFF0F172A.toInt()
                 }
             }
             else -> 0

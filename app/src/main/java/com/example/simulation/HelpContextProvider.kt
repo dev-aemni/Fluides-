@@ -29,7 +29,7 @@ object HelpContextProvider {
 - **Tap (Yellow Tap Icon)**: Pick any fluid or powder and draw a yellow Tap valve that continuously releases that fluid or powder from itself until erased.
 - **Brush Size (`1/50` to `50/50`)**: Discrete 50-step slider scaling from `250 mL` (single drop) up to `50.0L` (wide pour), shown as level + volume (e.g. `30/50`).
 - **Quick Category Filter**: Dropdown next to the quick strip filters materials by `All Lists`, `Elements & Nuclear`, `Base Powders`, `Craft Powders`, `Fuels & Oils`, `Oxidisers`, `Corrosive Liquids`, `Coolants`, `Fire & Sparks`, `Solids`, `Machines & Electric`, or `Custom Fuels`.
-- **All (Material Palette)**: Opens the full 116-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
+- **All (Material Palette)**: Opens the full 121-item sheet with category filter chips, `Flameability XX/YY` badges, concrete color / exploder sliders, search bar, and Info buttons. Tapping an item keeps the menu open so you can browse freely—swipe down to close.
 - **Quick Shortcuts Row (`Water`, `Wall`, `Flame`, `Mix`)**: Instant 1-tap shortcuts to `Water`, `Brick Wall`, `Flame`, and `Auto Powder Mix`, plus contextual **Color** / **Tune** buttons when `Solid Concrete` or `Exploder Block` is active.
 - **Info & Clear**: Inspect the selected material's full thermodynamic profile, or wipe the live chamber cleanly.
 
@@ -103,7 +103,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 
 ---
 
-## 4. Complete Material Catalog (116 Built-In Selectable Items + 25 Custom Blend Slots & 11 Automatic States)
+## 4. Complete Material Catalog (121 Built-In Selectable Items + 25 Custom Blend Slots & 11 Automatic States)
 
 ### Category 1: Fuels & Oils (19)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns slowly top-down with clean orange-gold flame.
@@ -232,10 +232,10 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Lithium** (`Li`) — `Flameability 24/40` — `ρ 0.53` • Lightest solid metal; floats high on oils & `Water`, fizzing crimson-magenta flames upon touching Water.
 - **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
 
-### Category 10: Machines & Electricity (10)
-- **Mixer Bucket** (`Mix-5px`) — Non-flammable — `ρ 7.80` • Tap once on canvas to stamp a bucket-shaped blending chamber (`Mixer Housing` walls + spinning `Mixer Impeller` blades) that churns & crafts trapped powders and fluids and jets them out its bottom `5px` discharge hole at high speed.
-- **Mixer Impeller** (`Agitate`) — Non-flammable — `ρ 7.90` • Motorized turbine blade that swirls & blends adjacent powders and liquids and accelerates downward flow; spins extra fast when wired to a `Power Cell`.
-- **Copper Wire** (`Cu-Wire`) — Non-flammable — `ρ 8.96` • `96%` conductivity electrical conductor carrying power losslessly in 8 directions from `Power Cell` blocks through closed `Power Switch` relays to machines and conductive metals; melts above `1,085°C`.
+### Category 10: Machines & Electricity (15)
+- **Mixer Bucket** (`Mix-2px`) — Non-flammable — `ρ 7.80` • Drag on canvas to aim the sky-blue outline and release to stamp a bucket-shaped blending chamber (`Mixer Housing` walls + spinning `Mixer Impeller` blades) that churns & crafts trapped powders and fluids and jets them out its bottom `2px` discharge hole at high speed.
+- **Mixer Impeller** (`Agitate`) — Non-flammable — `ρ 7.90` • Motorized turbine blade that swirls & blends adjacent powders and liquids and accelerates downward flow; spins extra fast when wired to a `Power Cell` or `Solar Generator`.
+- **Copper Wire** (`Cu-Wire`) — Non-flammable — `ρ 8.96` • `96%` conductivity electrical conductor carrying power losslessly in 8 directions from `Power Cell` or `Solar Generator` blocks through closed `Power Switch` relays to machines and conductive metals; melts above `1,085°C`.
 - **Power Cell** (`12V-Li`) — Non-flammable — `ρ 2.45` • Constant 15V DC power source energizing connected `Copper Wire`, closed `Power Switch` gates, conductive metals, and electric machines.
 - **Power Switch** (`ON/OFF`) — Non-flammable — `ρ 4.20` • Interactive circuit toggle relay (defaults ON). Tap an existing switch block on canvas with Pen to flip it ON/OFF without painting over it.
 - **Tesla Arc Coil** (`HV-Arc`) — Non-flammable — `ρ 7.80` • High-voltage discharge coil that fires electric `Spark Ember` bolts across `2–6` cell air gaps whenever powered.
@@ -243,6 +243,11 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Peltier Cooler** (`TEC-Cryo`) — Non-flammable — `ρ 6.20` • Thermoelectric cooling plate chilling adjacent matter toward `-185°C` while electrically powered to freeze `Water` and condense `Steam`.
 - **Turbo Pump** (`Jet-Imp`) — Non-flammable — `ρ 7.60` • High-pressure downward nozzle accelerating powders, fluids, and gases vertically downward (`2.45` idle, boosted to `3.55` when powered).
 - **Rotary Crusher** (`WC-Mill`) — Non-flammable — `ρ 8.90` • Carbide rotary mill pulverizing adjacent brittle solids (`Brick Wall`, `Solid Concrete`, `Basalt Wall`, `Lab Glass` → `Silica Sand`; `Wood Plank` → `Wood Sawdust`; `Solid Coal` → `Coal Dust`; `Ice` → `Snow`; `Solid Aluminum`/`Solid Titanium` → metal dusts) with `3.6x` speed and sparks when powered.
+- **Conveyor Belt →** (`Conv-R`) — Non-flammable — `ρ 6.80` • Rightward motorized roller belt transporting settled powders and liquids smoothly `+X` (boosted to turbo speed when powered).
+- **← Conveyor Belt** (`Conv-L`) — Non-flammable — `ρ 6.80` • Leftward motorized roller belt transporting settled powders and liquids smoothly `-X` (boosted to turbo speed when powered).
+- **Updraft Blower** (`Fan-Up`) — Non-flammable — `ρ 5.60` • High-lift upward impeller fan pulling powders, liquids, flames, and gases straight upward `-Y` (`3.5` lift when powered).
+- **Centrifuge** (`Split-ρ`) — Non-flammable — `ρ 8.10` • High-G hydrocyclone density separator that actively sorts nearby mixed liquids and powders by density (heavy down, light up); radius & force triple when powered.
+- **Solar Generator** (`PV-Cell`) — Non-flammable — `ρ 2.90` • Photovoltaic panel outputting clean `12V` electricity whenever exposed to unobstructed overhead light (including through `Lab Glass`) or bright nearby `Flame`/`Spark Ember`/`Lava` glow; cuts power automatically when shaded.
 
 ### Automatic & Tool-Placed Simulation States (11 Non-Palette States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.
@@ -255,7 +260,7 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Fluid/Powder Tap** (`Tap`): Yellow valve block placed by the **Tap** tool that continuously emits its assigned fluid or powder.
 - **Radiation Particle** (`α/β/γ`): High-energy straight-line ionizing particle emitted by `Uranium-235`, `Plutonium-239`, and `Radium-226`; heats matter on contact and is 100% absorbed by `Lead Shield`.
 - **Polyacrylic Gel** (`SAP·Gel`): Swollen half-solid hydrogel formed automatically when `Polyacrylic` soaks `Water`, oils, or other liquids; holds a cohesive semi-solid barrier tinted by the soaked liquid.
-- **Mixer Housing** (`Alloy-M`): Conductive alloy bucket frame automatically stamped by `Mixer Bucket` with a precision `5px` bottom discharge chute.
+- **Mixer Housing** (`Alloy-M`): Conductive alloy bucket frame automatically stamped by `Mixer Bucket` with a precision `2px` bottom discharge chute.
 
 ---
 

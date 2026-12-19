@@ -118,6 +118,7 @@ fun AutoPourMixSheet(
     }
     val preBlended = draft.preBlended
     var showAddPicker by remember { mutableStateOf(false) }
+    var addFluidQuery by remember { mutableStateOf("") }
 
     fun updateDraftItems(nextItems: List<AutoPourItem>, nextPreBlended: Boolean = preBlended) {
         onDraftChange(
@@ -314,35 +315,55 @@ fun AutoPourMixSheet(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val addable = MaterialCatalog.allPourableFluidIds().filter { id ->
-                        items.none { it.materialId == id }
-                    }
-                    items(addable, key = { it.toInt() }) { id ->
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                updateDraftItems(items + AutoPourItem(id, 10000))
-                                showAddPicker = false
-                            },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialCatalog.composeBaseColor(id))
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = MaterialCatalog.displayName(id).substringBefore(" ("),
-                                    color = MaterialCatalog.readableNameColor(id)
-                                )
-                            }
-                        )
+                CompactSearchField(
+                    query = addFluidQuery,
+                    onQueryChange = { addFluidQuery = it },
+                    placeholder = "Search fluids & oils...",
+                    testTagName = "autopour_search_input"
+                )
+                val q = addFluidQuery.trim()
+                val addable = MaterialCatalog.allPourableFluidIds().filter { id ->
+                    items.none { it.materialId == id } &&
+                        (q.isEmpty() ||
+                            MaterialCatalog.displayName(id).contains(q, ignoreCase = true) ||
+                            MaterialCatalog.formula(id).contains(q, ignoreCase = true) ||
+                            (MaterialCatalog.flameabilityCode(id)?.contains(q, ignoreCase = true) == true))
+                }
+                if (addable.isEmpty()) {
+                    Text(
+                        text = "No matching fluids",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(addable, key = { it.toInt() }) { id ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    updateDraftItems(items + AutoPourItem(id, 10000))
+                                    showAddPicker = false
+                                    addFluidQuery = ""
+                                },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialCatalog.composeBaseColor(id))
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = MaterialCatalog.displayName(id).substringBefore(" ("),
+                                        color = MaterialCatalog.readableNameColor(id)
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -722,43 +743,67 @@ fun CustomFuelDesignerSheet(
             }
 
             // Base Oil / Fluid Picker
+            var baseTemplateQuery by remember { mutableStateOf("") }
+            val filteredBaseTemplates = remember(baseOilTemplates, baseTemplateQuery) {
+                val q = baseTemplateQuery.trim()
+                if (q.isEmpty()) baseOilTemplates
+                else baseOilTemplates.filter { mat ->
+                    mat.displayName.contains(q, ignoreCase = true) ||
+                        mat.formula.contains(q, ignoreCase = true) ||
+                        mat.description.contains(q, ignoreCase = true)
+                }
+            }
             Text(
                 text = "Base Oil / Fluid Template (tap to copy properties)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(baseOilTemplates, key = { it.id.toInt() }) { baseMat ->
-                    val baseShort = baseMat.displayName.substringBefore(" (")
-                    val activeBase = baseMaterialName == baseMat.displayName
-                    FilterChip(
-                        selected = activeBase,
-                        onClick = {
-                            val targetSlot = if (creatingNew) (nextFreeSlot ?: activeSlotId.toByte()) else activeSlotId.toByte()
-                            val suffixName = if (creatingNew) "$baseShort Custom" else name
-                            val template = CustomFuelRegistry.specFromBaseMaterial(baseMat.id, targetSlot, suffixName)
-                            onDraftChange(draft.copy(spec = template))
-                        },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(baseMat.composeBaseColor)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = baseShort,
-                                color = baseMat.composeReadableNameColor,
-                                maxLines = 1
-                            )
-                        },
-                        modifier = Modifier.testTag("base_oil_${baseMat.name.lowercase()}")
-                    )
+            CompactSearchField(
+                query = baseTemplateQuery,
+                onQueryChange = { baseTemplateQuery = it },
+                placeholder = "Search base fluid templates...",
+                testTagName = "custom_fuel_template_search_input"
+            )
+            if (filteredBaseTemplates.isEmpty()) {
+                Text(
+                    text = "No templates match \"$baseTemplateQuery\"",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(filteredBaseTemplates, key = { it.id.toInt() }) { baseMat ->
+                        val baseShort = baseMat.displayName.substringBefore(" (")
+                        val activeBase = baseMaterialName == baseMat.displayName
+                        FilterChip(
+                            selected = activeBase,
+                            onClick = {
+                                val targetSlot = if (creatingNew) (nextFreeSlot ?: activeSlotId.toByte()) else activeSlotId.toByte()
+                                val suffixName = if (creatingNew) "$baseShort Custom" else name
+                                val template = CustomFuelRegistry.specFromBaseMaterial(baseMat.id, targetSlot, suffixName)
+                                onDraftChange(draft.copy(spec = template))
+                            },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(baseMat.composeBaseColor)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = baseShort,
+                                    color = baseMat.composeReadableNameColor,
+                                    maxLines = 1
+                                )
+                            },
+                            modifier = Modifier.testTag("base_oil_${baseMat.name.lowercase()}")
+                        )
+                    }
                 }
             }
 
@@ -1251,6 +1296,22 @@ fun AutoPowderMixSheet(
             }
 
             // Target Recipe Picker + "+ Custom Mix"
+            var recipeQuery by remember { mutableStateOf("") }
+            val filteredRecipes = remember(allRecipes, recipeQuery) {
+                val q = recipeQuery.trim()
+                if (q.isEmpty()) allRecipes
+                else allRecipes.filter { r ->
+                    r.name.contains(q, ignoreCase = true) ||
+                        r.formula.contains(q, ignoreCase = true) ||
+                        r.subtitle.contains(q, ignoreCase = true)
+                }
+            }
+            CompactSearchField(
+                query = recipeQuery,
+                onQueryChange = { recipeQuery = it },
+                placeholder = "Search powder recipes...",
+                testTagName = "powder_recipe_search_input"
+            )
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1285,7 +1346,7 @@ fun AutoPowderMixSheet(
                             .testTag("powder_recipe_custom_new")
                     )
                 }
-                items(allRecipes, key = { it.id }) { recipe ->
+                items(filteredRecipes, key = { it.id }) { recipe ->
                     val isSelected = (!isCustomMode || selectedRecipe.isCustom) && recipe.id == selectedRecipe.id
                     val dotColor = recipe.customColorArgb?.let { Color(it) } ?: recipe.targetMaterial.composeBaseColor
                     FilterChip(
@@ -1602,40 +1663,61 @@ fun AutoPowderMixSheet(
                     }
 
                     if (showAddPowderPicker) {
+                        var addPowderQuery by remember { mutableStateOf("") }
+                        CompactSearchField(
+                            query = addPowderQuery,
+                            onQueryChange = { addPowderQuery = it },
+                            placeholder = "Search powders...",
+                            testTagName = "powder_add_search_input"
+                        )
+                        val q = addPowderQuery.trim()
                         val addable = MaterialType.powderMaterials.filter { mat ->
-                            ingredientsState.none { it.first == mat }
+                            ingredientsState.none { it.first == mat } &&
+                                (q.isEmpty() ||
+                                    mat.effectiveDisplayName().contains(q, ignoreCase = true) ||
+                                    mat.formula.contains(q, ignoreCase = true) ||
+                                    (mat.effectiveFlameabilityCode()?.contains(q, ignoreCase = true) == true))
                         }
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(addable, key = { it.name }) { mat ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = {
-                                        onDraftChange(
-                                            draft.copy(
-                                                isCustomMode = true,
-                                                ingredients = ingredientsState + (mat to 40)
+                        if (addable.isEmpty()) {
+                            Text(
+                                text = "No matching powders",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(addable, key = { it.name }) { mat ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = {
+                                            onDraftChange(
+                                                draft.copy(
+                                                    isCustomMode = true,
+                                                    ingredients = ingredientsState + (mat to 40)
+                                                )
                                             )
-                                        )
-                                        showAddPowderPicker = false
-                                    },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(mat.composeBaseColor)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = mat.effectiveDisplayName(),
-                                            color = mat.composeReadableNameColor
-                                        )
-                                    }
-                                )
+                                            showAddPowderPicker = false
+                                            addPowderQuery = ""
+                                        },
+                                        leadingIcon = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(mat.composeBaseColor)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = mat.effectiveDisplayName(),
+                                                color = mat.composeReadableNameColor
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Grain
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Thermostat
@@ -122,6 +124,7 @@ import com.example.simulation.PowderDispenseMode
 import com.example.ui.components.AutoPourMixSheet
 import com.example.ui.components.AutoPowderMixSheet
 import com.example.ui.components.ClearPageWarningDialog
+import com.example.ui.components.CompactSearchField
 import com.example.ui.components.ConcreteColorDialog
 import com.example.ui.components.CreatePageDialog
 import com.example.ui.components.CustomFuelDesignerSheet
@@ -129,6 +132,7 @@ import com.example.ui.components.DeletePageWarningDialog
 import com.example.ui.components.EditPageDialog
 import com.example.ui.components.ExploderConfigDialog
 import com.example.ui.components.FluidesScriptSheet
+import com.example.ui.components.MachineIconBadge
 import com.example.ui.components.MaterialPaletteSheet
 import com.example.ui.components.MaterialSpecsDialog
 import com.example.ui.components.PagesManagerSheet
@@ -136,6 +140,7 @@ import com.example.ui.components.SaveAsDialog
 import com.example.ui.components.SimulationCanvas
 import com.example.ui.components.TapFaucetIcon
 import com.example.ui.components.formatFluidVolume
+import com.example.ui.components.isMachineMaterialId
 import com.example.ui.theme.WorkflowMenuPalette
 import kotlin.math.roundToInt
 
@@ -161,6 +166,8 @@ fun FluidesScreen(
     var showSaveMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCategoryMenu by remember { mutableStateOf(false) }
+    var showTopSearch by remember { mutableStateOf(false) }
+    var topSearchQuery by remember { mutableStateOf("") }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var speedAnchorBounds by remember { mutableStateOf<Rect?>(null) }
     var saveAnchorBounds by remember { mutableStateOf<Rect?>(null) }
@@ -291,6 +298,22 @@ fun FluidesScreen(
                                 color = if (state.hasUnsavedChanges) Color(0xFFFBBF24) else Color(0xFF94A3B8),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                dismissAllMenus()
+                                showTopSearch = !showTopSearch
+                                if (!showTopSearch) topSearchQuery = ""
+                            },
+                            modifier = Modifier.testTag("top_search_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (showTopSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = if (showTopSearch) "Close search" else "Search items",
+                                tint = if (showTopSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -435,6 +458,109 @@ fun FluidesScreen(
                                     contentDescription = "More lab options",
                                     modifier = Modifier.size(21.dp)
                                 )
+                            }
+                        }
+                    }
+                    AnimatedVisibility(visible = showTopSearch) {
+                        val allSearchIds = remember(state.customFuelSpecs, state.customFuelsVersion) {
+                            MaterialCatalog.allPaletteIds()
+                        }
+                        val matchedIds = remember(
+                            allSearchIds,
+                            topSearchQuery,
+                            state.customFuelsVersion,
+                            state.blockConfigsVersion
+                        ) {
+                            val q = topSearchQuery.trim()
+                            val list = if (q.isEmpty()) {
+                                allSearchIds
+                            } else {
+                                allSearchIds.filter { id ->
+                                    MaterialCatalog.displayName(id).contains(q, ignoreCase = true) ||
+                                        MaterialCatalog.formula(id).contains(q, ignoreCase = true) ||
+                                        MaterialCatalog.category(id).label.contains(q, ignoreCase = true) ||
+                                        (MaterialCatalog.flameabilityCode(id)?.contains(q, ignoreCase = true) == true)
+                                }
+                            }
+                            list.take(40)
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("top_search_bar")
+                        ) {
+                            CompactSearchField(
+                                query = topSearchQuery,
+                                onQueryChange = { topSearchQuery = it },
+                                placeholder = "Search items, powders, fuels, machines...",
+                                testTagName = "top_search_input"
+                            )
+                            if (matchedIds.isEmpty()) {
+                                Text(
+                                    text = "No matching items",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            } else {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(matchedIds, key = { it.toInt() }) { id ->
+                                        val isSelected = id == state.selectedMaterialId
+                                        val isMachine = isMachineMaterialId(id)
+                                        val swatchColor = Color(MaterialCatalog.baseColor(id))
+                                        val label = remember(id, state.customFuelsVersion, state.blockConfigsVersion) {
+                                            MaterialCatalog.displayName(id).substringBefore(" (")
+                                        }
+                                        Surface(
+                                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color(0xFF131924),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(36.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(
+                                                    width = if (isSelected) 1.4.dp else 0.75.dp,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.12f),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                )
+                                                .clickable {
+                                                    viewModel.selectMaterialId(id)
+                                                    showTopSearch = false
+                                                    topSearchQuery = ""
+                                                }
+                                                .testTag("top_search_result_${id.toInt()}")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(horizontal = 8.dp)
+                                            ) {
+                                                if (isMachine) {
+                                                    MachineIconBadge(materialId = id, size = 18.dp)
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(12.dp)
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(swatchColor)
+                                                            .border(0.75.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                                                    )
+                                                }
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialCatalog.readableNameColor(id),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1214,6 +1340,11 @@ private fun QuickMaterialStrip(
         listOf(
             // Machines & Electricity
             MaterialType.MIXER,
+            MaterialType.CONVEYOR_R,
+            MaterialType.CONVEYOR_L,
+            MaterialType.VACUUM_FAN,
+            MaterialType.CENTRIFUGE,
+            MaterialType.SOLAR_CELL,
             MaterialType.MIXER_ROTOR,
             MaterialType.WIRE,
             MaterialType.BATTERY,
@@ -1310,14 +1441,18 @@ private fun QuickMaterialStrip(
                 val nameColor = remember(id, customFuelsVersion, blockConfigsVersion) {
                     MaterialCatalog.readableNameColor(id)
                 }
+                val isMachine = isMachineMaterialId(id)
+                val accentColor = remember(id, customFuelsVersion, blockConfigsVersion) {
+                    MaterialCatalog.composeAccentColor(id)
+                }
                 val enumMat = MaterialCatalog.enumOrNull(id)
                 val tag = if (enumMat != null) "quick_mat_${enumMat.name.lowercase()}" else "quick_mat_custom_${id.toInt()}"
 
                 Surface(
-                    color = if (isSelected) {
-                        swatchColor.copy(alpha = 0.24f)
-                    } else {
-                        Color(0xFF131924)
+                    color = when {
+                        isSelected -> swatchColor.copy(alpha = 0.24f)
+                        isMachine -> Color(0xFF101C2E)
+                        else -> Color(0xFF131924)
                     },
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
@@ -1325,8 +1460,12 @@ private fun QuickMaterialStrip(
                         .height(36.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .border(
-                            width = if (isSelected) 1.6.dp else 0.75.dp,
-                            color = if (isSelected) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.10f),
+                            width = if (isSelected) 1.6.dp else if (isMachine) 1.dp else 0.75.dp,
+                            color = when {
+                                isSelected -> Color.White.copy(alpha = 0.92f)
+                                isMachine -> accentColor.copy(alpha = 0.38f)
+                                else -> Color.White.copy(alpha = 0.10f)
+                            },
                             shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onSelectMaterialId(id) }
@@ -1337,13 +1476,17 @@ private fun QuickMaterialStrip(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(horizontal = 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(swatchColor)
-                                .border(0.75.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
-                        )
+                        if (isMachine) {
+                            MachineIconBadge(materialId = id, size = 19.dp)
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(swatchColor)
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
+                            )
+                        }
                         Text(
                             text = labelText,
                             color = if (isSelected) Color.White else nameColor,
@@ -1516,6 +1659,39 @@ private fun NativeToolPanel(
                         .height(34.dp)
                         .testTag("quick_exploder_config_button")
                 )
+            } else if (state.toolMode == ToolMode.PEN && isMachineMaterialId(state.selectedMaterialId)) {
+                val machineHint = when (state.selectedMaterialId) {
+                    MaterialType.MIXER.id -> "2px • Drag/Aim"
+                    MaterialType.SWITCH.id -> "Tap to Flip"
+                    MaterialType.SOLAR_CELL.id -> "PV • Sunlight"
+                    else -> "Wire • ${MaterialCatalog.formula(state.selectedMaterialId)}"
+                }
+                val accent = MaterialCatalog.composeAccentColor(state.selectedMaterialId)
+                Surface(
+                    color = Color(0xFF0E1B2E),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                        .clickable(onClick = onInspectSelected)
+                        .testTag("quick_machine_badge_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp)
+                    ) {
+                        MachineIconBadge(materialId = state.selectedMaterialId, size = 16.dp)
+                        Text(
+                            text = machineHint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFFE0F2FE),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             Surface(

@@ -198,44 +198,67 @@ fun FluidesScriptSheet(
 
             // Saved User Scripts (persistent until manually deleted)
             if (savedScripts.isNotEmpty()) {
+                var savedScriptsQuery by remember { mutableStateOf("") }
+                val filteredScripts = remember(savedScripts, savedScriptsQuery) {
+                    val q = savedScriptsQuery.trim()
+                    if (q.isEmpty()) savedScripts
+                    else savedScripts.filter {
+                        it.name.contains(q, ignoreCase = true) ||
+                            it.scriptText.contains(q, ignoreCase = true)
+                    }
+                }
                 Text(
-                    text = "Saved Scripts (${savedScripts.size})",
+                    text = "Saved Scripts (${filteredScripts.size}/${savedScripts.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(savedScripts, key = { it.id }) { saved ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { onScriptTextChange(saved.scriptText) }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
+                CompactSearchField(
+                    query = savedScriptsQuery,
+                    onQueryChange = { savedScriptsQuery = it },
+                    placeholder = "Search saved scripts...",
+                    testTagName = "script_saved_search_input"
+                )
+                if (filteredScripts.isEmpty()) {
+                    Text(
+                        text = "No saved scripts match \"$savedScriptsQuery\"",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(filteredScripts, key = { it.id }) { saved ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onScriptTextChange(saved.scriptText) }
                             ) {
-                                Text(
-                                    text = saved.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                IconButton(
-                                    onClick = { onDeleteSavedScript(saved.id) },
-                                    modifier = Modifier.size(32.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Delete ${saved.name}",
-                                        modifier = Modifier.size(15.dp)
+                                    Text(
+                                        text = saved.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    IconButton(
+                                        onClick = { onDeleteSavedScript(saved.id) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Delete ${saved.name}",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

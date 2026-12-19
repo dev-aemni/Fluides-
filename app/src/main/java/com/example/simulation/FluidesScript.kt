@@ -312,6 +312,11 @@ object FluidesScriptParser {
         reg(MaterialType.CRYO_COOLER.id, "cryo_cooler", "peltier_cooler", "cooler")
         reg(MaterialType.TURBO_PUMP.id, "turbo_pump", "pump", "jet_pump")
         reg(MaterialType.GRINDER.id, "grinder", "rotary_crusher", "crusher")
+        reg(MaterialType.CONVEYOR_R.id, "conveyor_r", "conveyor_right", "conveyor")
+        reg(MaterialType.CONVEYOR_L.id, "conveyor_l", "conveyor_left")
+        reg(MaterialType.VACUUM_FAN.id, "vacuum_fan", "updraft_blower", "blower", "fan")
+        reg(MaterialType.CENTRIFUGE.id, "centrifuge", "separator", "hydrocyclone")
+        reg(MaterialType.SOLAR_CELL.id, "solar_cell", "solar_generator", "pv_cell", "solar")
         return m
     }
 

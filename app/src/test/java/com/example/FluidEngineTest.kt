@@ -2847,7 +2847,7 @@ class FluidEngineTest {
     }
 
     @Test
-    fun mixerBucketStamps5PxHoleBlendsPowdersAndEjectsHighSpeed() {
+    fun mixerBucketStamps2PxHoleBlendsPowdersAndEjectsHighSpeed() {
         val engine = FluidEngine(width = 48, height = 48)
         val cx = 24
         val cy = 14
@@ -2856,24 +2856,22 @@ class FluidEngineTest {
         assertTrue("Mixer Housing must be stamped", countMaterial(engine, MaterialType.MIXER_WALL) > 10)
         assertTrue("Mixer Impeller rotors must be stamped inside chamber", countMaterial(engine, MaterialType.MIXER_ROTOR) >= 6)
 
-        // Exact 5px bottom discharge hole (dx in -2..2 at cy + 5..7) flanked by MIXER_WALL nozzle lips at dy in 6..7
-        for (dy in 5..7) {
-            for (dx in -2..2) {
+        // Exact 2px bottom discharge hole (dx in 0..1 at cy + 6..7) flanked by MIXER_WALL nozzle lips at cx - 1 & cx + 2
+        for (dy in 6..7) {
+            for (dx in 0..1) {
                 assertTrue(
-                    "Bottom hole cell (${cx + dx}, ${cy + dy}) must remain open",
+                    "Bottom 2px hole cell (${cx + dx}, ${cy + dy}) must remain open",
                     engine.types[(cy + dy) * engine.width + (cx + dx)] == MaterialType.EMPTY.id
                 )
             }
-            if (dy >= 6) {
-                assertTrue(
-                    "Left funnel lip at (${cx - 3}, ${cy + dy}) must be MIXER_WALL",
-                    engine.types[(cy + dy) * engine.width + (cx - 3)] == MaterialType.MIXER_WALL.id
-                )
-                assertTrue(
-                    "Right funnel lip at (${cx + 3}, ${cy + dy}) must be MIXER_WALL",
-                    engine.types[(cy + dy) * engine.width + (cx + 3)] == MaterialType.MIXER_WALL.id
-                )
-            }
+            assertTrue(
+                "Left funnel lip at (${cx - 1}, ${cy + dy}) must be MIXER_WALL",
+                engine.types[(cy + dy) * engine.width + (cx - 1)] == MaterialType.MIXER_WALL.id
+            )
+            assertTrue(
+                "Right funnel lip at (${cx + 2}, ${cy + dy}) must be MIXER_WALL",
+                engine.types[(cy + dy) * engine.width + (cx + 2)] == MaterialType.MIXER_WALL.id
+            )
         }
 
         // Add catch floor at bottom + mixed crafting powders inside the bucket
@@ -2897,7 +2895,7 @@ class FluidEngineTest {
         engine.markAllRowsDirty()
 
         var maxDownSpeed = 0f
-        repeat(45) {
+        repeat(60) {
             engine.step(computeStats = false)
             for (y in (cy + 4) until 44) {
                 for (x in (cx - 4)..(cx + 4)) {
@@ -2918,8 +2916,8 @@ class FluidEngineTest {
             }
         }
         assertTrue(
-            "Mixer must blend & eject particles at high downward speed through the 5px hole (maxVy=$maxDownSpeed, exited=$exitedBelow)",
-            maxDownSpeed >= 2.5f && exitedBelow >= 12
+            "Mixer must blend & eject particles at high downward speed through the 2px hole (maxVy=$maxDownSpeed, exited=$exitedBelow)",
+            maxDownSpeed >= 2.5f && exitedBelow >= 8
         )
         assertTrue(
             "Mixer agitation + blending must craft Blast Powder from trapped ingredients",
@@ -3011,6 +3009,98 @@ class FluidEngineTest {
         assertTrue(
             "Downstream Heater charge must restore when Switch is toggled back ON",
             (engine.sampleAt(19, 10)?.electricCharge ?: 0) > 0
+        )
+    }
+
+    @Test
+    fun newMachinesConveyorsVacuumFanCentrifugeAndSolarCellWorkCorrectly() {
+        // 1. Solar Cell illumination (open sky -> 12V wire charge; Brick shade -> 0V)
+        val solarEng = FluidEngine(width = 24, height = 20)
+        solarEng.paintDisc(8, 12, 0f, MaterialType.SOLAR_CELL.id)
+        for (x in 9..13) solarEng.paintDisc(x, 12, 0f, MaterialType.WIRE.id)
+        solarEng.markAllRowsDirty()
+        solarEng.step(computeStats = false)
+        assertTrue(
+            "Sunlit Solar Cell must power connected Wire to 12V",
+            (solarEng.sampleAt(13, 12)?.electricCharge ?: 0) == 12
+        )
+        // Shade the Solar Cell overhead with opaque Brick
+        solarEng.paintDisc(8, 4, 0f, MaterialType.BRICK.id)
+        solarEng.markAllRowsDirty()
+        solarEng.step(computeStats = false)
+        assertTrue(
+            "Shaded Solar Cell without flames must drop circuit charge to 0",
+            (solarEng.sampleAt(13, 12)?.electricCharge ?: -1) == 0
+        )
+
+        // 2. Conveyor Right (+X) and Conveyor Left (-X)
+        val convR = FluidEngine(width = 28, height = 16)
+        for (x in 4..14) convR.paintDisc(x, 12, 0f, MaterialType.CONVEYOR_R.id)
+        convR.paintDisc(4, 10, 0f, MaterialType.SAND.id)
+        convR.markAllRowsDirty()
+        repeat(16) { convR.step(computeStats = false) }
+        val movedRight = (8 until convR.width).any { x ->
+            (0 until convR.height).any { y -> convR.types[y * convR.width + x] == MaterialType.SAND.id }
+        }
+        assertTrue("Conveyor (Right) must transport Sand rightward (+X)", movedRight)
+
+        val convL = FluidEngine(width = 28, height = 16)
+        for (x in 10..20) convL.paintDisc(x, 12, 0f, MaterialType.CONVEYOR_L.id)
+        convL.paintDisc(20, 10, 0f, MaterialType.SAND.id)
+        convL.markAllRowsDirty()
+        repeat(16) { convL.step(computeStats = false) }
+        val movedLeft = (0..15).any { x ->
+            (0 until convL.height).any { y -> convL.types[y * convL.width + x] == MaterialType.SAND.id }
+        }
+        assertTrue("Conveyor (Left) must transport Sand leftward (-X)", movedLeft)
+
+        // 3. Vacuum Fan (-Y upward suction lift)
+        val fanEng = FluidEngine(width = 20, height = 24)
+        fanEng.paintDisc(10, 12, 0f, MaterialType.VACUUM_FAN.id)
+        fanEng.paintDisc(11, 12, 0f, MaterialType.BATTERY.id)
+        fanEng.types[14 * fanEng.width + 10] = MaterialType.SAND.id
+        fanEng.temps[14 * fanEng.width + 10] = 22f
+        fanEng.markAllRowsDirty()
+        repeat(10) { fanEng.step(computeStats = false) }
+        val liftedAboveFan = (0..10).any { y ->
+            (8..12).any { x -> fanEng.types[y * fanEng.width + x] == MaterialType.SAND.id }
+        }
+        assertTrue("Powered Vacuum Fan must lift Sand upward (-Y) above fan intake", liftedAboveFan)
+
+        // 4. Centrifuge density separation (light Kerosene above Heavy Brine in a narrow chamber)
+        val centEng = FluidEngine(width = 16, height = 18)
+        for (x in 5..6) centEng.types[12 * centEng.width + x] = MaterialType.INDESTRUCTIBLE.id
+        for (y in 6..12) {
+            centEng.types[y * centEng.width + 4] = MaterialType.INDESTRUCTIBLE.id
+            centEng.types[y * centEng.width + 7] = MaterialType.INDESTRUCTIBLE.id
+        }
+        centEng.paintDisc(8, 10, 0f, MaterialType.CENTRIFUGE.id)
+        centEng.paintDisc(9, 10, 0f, MaterialType.BATTERY.id)
+        // Stack Heavy Brine initially above Kerosene inside the centrifuge zone
+        for (x in 5..6) {
+            for (y in 8..9) {
+                centEng.types[y * centEng.width + x] = MaterialType.HEAVY_BRINE.id
+                centEng.temps[y * centEng.width + x] = 22f
+            }
+            for (y in 10..11) {
+                centEng.types[y * centEng.width + x] = MaterialType.KEROSENE.id
+                centEng.temps[y * centEng.width + x] = 22f
+            }
+        }
+        centEng.markAllRowsDirty()
+        repeat(16) { centEng.step(computeStats = false) }
+        var brineY = -1
+        var keroY = 999
+        for (y in 0 until centEng.height) {
+            for (x in 0 until centEng.width) {
+                val id = centEng.types[y * centEng.width + x]
+                if (id == MaterialType.HEAVY_BRINE.id && y > brineY) brineY = y
+                if (id == MaterialType.KEROSENE.id && y < keroY) keroY = y
+            }
+        }
+        assertTrue(
+            "Centrifuge must separate light Kerosene above Heavy Brine (keroY=$keroY, brineY=$brineY)",
+            keroY < brineY
         )
     }
 }
