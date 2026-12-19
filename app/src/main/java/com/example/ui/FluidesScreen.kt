@@ -47,11 +47,14 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Home
@@ -123,10 +126,12 @@ import com.example.simulation.MaterialType
 import com.example.simulation.PowderDispenseMode
 import com.example.ui.components.AutoPourMixSheet
 import com.example.ui.components.AutoPowderMixSheet
+import com.example.ui.components.BatteryConfigDialog
 import com.example.ui.components.ClearPageWarningDialog
 import com.example.ui.components.CompactSearchField
 import com.example.ui.components.ConcreteColorDialog
 import com.example.ui.components.CreatePageDialog
+import com.example.ui.components.CustomDynamiteSheet
 import com.example.ui.components.CustomFuelDesignerSheet
 import com.example.ui.components.DeletePageWarningDialog
 import com.example.ui.components.EditPageDialog
@@ -608,6 +613,9 @@ fun FluidesScreen(
                             gridWidth = state.canvasGridWidth,
                             gridHeight = state.canvasGridHeight,
                             glBridge = viewModel.glBridge,
+                            onDynamiteDown = viewModel::tryGrabOrSpawnDynamite,
+                            onDynamiteMove = viewModel::moveHeldDynamite,
+                            onDynamiteUp = viewModel::releaseHeldDynamite,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -615,14 +623,19 @@ fun FluidesScreen(
                     Surface(
                         color = chromeObsidian,
                         modifier = Modifier
-                            .width(340.dp)
+                            .width(360.dp)
                             .fillMaxHeight()
                             .navigationBarsPadding()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(10.dp)
                         ) {
+                            QuickFireAndEssentialsStrip(
+                                selectedMaterialId = state.selectedMaterialId,
+                                toolMode = state.toolMode,
+                                onSelectMaterialId = viewModel::selectMaterialId
+                            )
                             QuickMaterialStrip(
                                 selectedMaterialId = state.selectedMaterialId,
                                 selectedCategory = state.selectedQuickCategory,
@@ -646,6 +659,8 @@ fun FluidesScreen(
                                 onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
                                 onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
                                 onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
+                                onConfigureBattery = { viewModel.setBatteryConfigDialogVisible(true) },
+                                onOpenCustomDynamite = { viewModel.setCustomDynamiteSheetVisible(true) },
                                 onSelectBrushLevel = viewModel::setBrushLevel,
                                 onInspectSelected = { viewModel.inspectMaterialId(state.selectedMaterialId) },
                                 onRequestClear = viewModel::requestClearPage
@@ -686,11 +701,14 @@ fun FluidesScreen(
                             gridWidth = state.canvasGridWidth,
                             gridHeight = state.canvasGridHeight,
                             glBridge = viewModel.glBridge,
+                            onDynamiteDown = viewModel::tryGrabOrSpawnDynamite,
+                            onDynamiteMove = viewModel::moveHeldDynamite,
+                            onDynamiteUp = viewModel::releaseHeldDynamite,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
 
-                    // Minimal Sand:Box-inspired native obsidian dock
+                    // Spacious, legible native obsidian dock with Fire/Utility quick shortcuts & zero dead void
                     Surface(
                         color = chromeObsidian,
                         modifier = Modifier.fillMaxWidth()
@@ -698,11 +716,16 @@ fun FluidesScreen(
                         Column(
                             modifier = Modifier.navigationBarsPadding()
                         ) {
-                            HorizontalDivider(thickness = 0.5.dp, color = chromeDivider)
+                            HorizontalDivider(thickness = 0.75.dp, color = chromeDivider)
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
+                                QuickFireAndEssentialsStrip(
+                                    selectedMaterialId = state.selectedMaterialId,
+                                    toolMode = state.toolMode,
+                                    onSelectMaterialId = viewModel::selectMaterialId
+                                )
                                 QuickMaterialStrip(
                                     selectedMaterialId = state.selectedMaterialId,
                                     selectedCategory = state.selectedQuickCategory,
@@ -726,6 +749,8 @@ fun FluidesScreen(
                                     onOpenPowderMix = { viewModel.setAutoPowderMixSheetVisible(true) },
                                     onCustomizeConcrete = { viewModel.setConcreteColorDialogVisible(true) },
                                     onConfigureExploder = { viewModel.setExploderConfigDialogVisible(true) },
+                                    onConfigureBattery = { viewModel.setBatteryConfigDialogVisible(true) },
+                                    onOpenCustomDynamite = { viewModel.setCustomDynamiteSheetVisible(true) },
                                     onSelectBrushLevel = viewModel::setBrushLevel,
                                     onInspectSelected = { viewModel.inspectMaterialId(state.selectedMaterialId) },
                                     onRequestClear = viewModel::requestClearPage
@@ -907,6 +932,26 @@ fun FluidesScreen(
                 showOverflowMenu = false
             },
             modifier = Modifier.testTag("menu_alkali_vapor_toggle")
+        )
+        WorkflowColoredMenuItem(
+            label = "Battery Config",
+            icon = Icons.Rounded.BatteryChargingFull,
+            tintColor = Color(0xFF34D399),
+            onClick = {
+                viewModel.setBatteryConfigDialogVisible(true)
+                showOverflowMenu = false
+            },
+            modifier = Modifier.testTag("menu_battery_config")
+        )
+        WorkflowColoredMenuItem(
+            label = "Custom Dynamite",
+            icon = Icons.Rounded.LocalFireDepartment,
+            tintColor = Color(0xFFEF4444),
+            onClick = {
+                viewModel.setCustomDynamiteSheetVisible(true)
+                showOverflowMenu = false
+            },
+            modifier = Modifier.testTag("menu_custom_dynamite")
         )
         WorkflowColoredMenuItem(
             label = "Save",
@@ -1197,6 +1242,116 @@ fun FluidesScreen(
             onDismiss = { viewModel.setExploderConfigDialogVisible(false) }
         )
     }
+
+    if (state.showBatteryConfigDialog) {
+        BatteryConfigDialog(
+            initialVoltage = state.batteryVoltage,
+            initialAmps = state.batteryAmps,
+            initialPolarityNormal = state.batteryPolarityNormal,
+            onApply = viewModel::updateBatteryConfig,
+            onPlaceBatteryPack = viewModel::stampBatteryPackAtCenter,
+            onDismiss = { viewModel.setBatteryConfigDialogVisible(false) }
+        )
+    }
+
+    if (state.showCustomDynamiteSheet) {
+        CustomDynamiteSheet(
+            specs = state.dynamiteSpecs,
+            activeSpecId = state.activeDynamiteSpecId,
+            onSelectSpec = viewModel::selectDynamiteSpec,
+            onSaveAndHoldSpec = viewModel::saveCustomDynamiteSpec,
+            onDeleteSpec = viewModel::deleteCustomDynamiteSpec,
+            onSpawnActiveInHand = viewModel::spawnActiveDynamiteInHand,
+            onDismiss = { viewModel.setCustomDynamiteSheetVisible(false) }
+        )
+    }
+}
+
+@Composable
+private fun QuickFireAndEssentialsStrip(
+    selectedMaterialId: Byte,
+    toolMode: ToolMode,
+    onSelectMaterialId: (Byte) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val quickItems = remember {
+        listOf(
+            Triple(MaterialType.FIRE.id, "Fire", Color(0xFFF97316)),
+            Triple(MaterialType.BLUE_FLAME.id, "Blue Fire", Color(0xFF38BDF8)),
+            Triple(MaterialType.SPARK.id, "Spark", Color(0xFFFACC15)),
+            Triple(MaterialType.WATER.id, "Water", Color(0xFF60A5FA)),
+            Triple(MaterialType.SAND.id, "Sand", Color(0xFFFDE68A)),
+            Triple(MaterialType.BATTERY_POS.id, "+ Pole", Color(0xFFEF4444)),
+            Triple(MaterialType.BATTERY_NEG.id, "− Pole", Color(0xFF3B82F6)),
+            Triple(MaterialType.WIRE.id, "Wire", Color(0xFFF59E0B)),
+            Triple(MaterialType.LEAD.id, "Lead", Color(0xFF94A3B8)),
+            Triple(MaterialType.DYNAMITE.id, "Dynamite", Color(0xFFFB7185)),
+            Triple(MaterialType.T_REX.id, "T-Rex", Color(0xFF4ADE80)),
+            Triple(MaterialType.CHICKEN.id, "Chicken", Color(0xFFF8FAFC)),
+            Triple(MaterialType.HYDROCHLORIC_ACID.id, "Acid", Color(0xFFA3E635))
+        )
+    }
+
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        items(quickItems, key = { "shortcut_${it.first}" }) { (id, label, accent) ->
+            val selected = selectedMaterialId == id && toolMode == ToolMode.PEN
+            val isFlame = id == MaterialType.FIRE.id || id == MaterialType.BLUE_FLAME.id
+            Surface(
+                color = if (selected) accent.copy(alpha = 0.28f) else Color(0xFF171E2B),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(
+                        width = if (selected) 1.5.dp else 0.8.dp,
+                        color = if (selected) accent else Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .clickable { onSelectMaterialId(id) }
+                    .testTag("quick_shortcut_${label.lowercase().replace(' ', '_')}")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                ) {
+                    when {
+                        isFlame -> Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        id == MaterialType.SPARK.id -> Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        isMachineMaterialId(id) -> MachineIconBadge(materialId = id, size = 18.dp)
+                        else -> Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(accent)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (selected) Color.White else Color(0xFFE2E8F0),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1338,17 +1493,22 @@ private fun QuickMaterialStrip(
 
     val staticMachines = remember {
         listOf(
-            // Machines & Electricity
+            // Machines, Electricity & Creatures
             MaterialType.MIXER,
+            MaterialType.BATTERY_POS,
+            MaterialType.BATTERY_NEG,
+            MaterialType.BATTERY,
+            MaterialType.WIRE,
+            MaterialType.SWITCH,
+            MaterialType.DYNAMITE,
+            MaterialType.T_REX,
+            MaterialType.CHICKEN,
             MaterialType.CONVEYOR_R,
             MaterialType.CONVEYOR_L,
             MaterialType.VACUUM_FAN,
             MaterialType.CENTRIFUGE,
             MaterialType.SOLAR_CELL,
             MaterialType.MIXER_ROTOR,
-            MaterialType.WIRE,
-            MaterialType.BATTERY,
-            MaterialType.SWITCH,
             MaterialType.ARC_COIL,
             MaterialType.E_HEATER,
             MaterialType.CRYO_COOLER,
@@ -1386,25 +1546,26 @@ private fun QuickMaterialStrip(
                 } else {
                     Color(0xFF151C28)
                 },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable { onOpenCategoryMenu(chipAnchorBounds) }
                     .testTag("quick_category_filter_button")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 8.dp, end = 4.dp)
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp)
                 ) {
                     Text(
                         text = activeLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (selectedCategory != null) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
-                            Color(0xFFCBD5E1)
+                            Color(0xFFE2E8F0)
                         },
                         maxLines = 1
                     )
@@ -1416,15 +1577,15 @@ private fun QuickMaterialStrip(
                         } else {
                             Color(0xFF94A3B8)
                         },
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
 
-        // Sand:Box-inspired vibrant crisp swatch tiles
+        // Crisp readable material swatch tiles
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
             modifier = Modifier.weight(1f)
         ) {
@@ -1450,38 +1611,38 @@ private fun QuickMaterialStrip(
 
                 Surface(
                     color = when {
-                        isSelected -> swatchColor.copy(alpha = 0.24f)
+                        isSelected -> swatchColor.copy(alpha = 0.28f)
                         isMachine -> Color(0xFF101C2E)
-                        else -> Color(0xFF131924)
+                        else -> Color(0xFF151C28)
                     },
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .border(
                             width = if (isSelected) 1.6.dp else if (isMachine) 1.dp else 0.75.dp,
                             color = when {
                                 isSelected -> Color.White.copy(alpha = 0.92f)
-                                isMachine -> accentColor.copy(alpha = 0.38f)
-                                else -> Color.White.copy(alpha = 0.10f)
+                                isMachine -> accentColor.copy(alpha = 0.42f)
+                                else -> Color.White.copy(alpha = 0.12f)
                             },
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         )
                         .clickable { onSelectMaterialId(id) }
                         .testTag(tag)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     ) {
                         if (isMachine) {
-                            MachineIconBadge(materialId = id, size = 19.dp)
+                            MachineIconBadge(materialId = id, size = 22.dp)
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(14.dp)
+                                    .size(16.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(swatchColor)
                                     .border(0.75.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
@@ -1490,9 +1651,8 @@ private fun QuickMaterialStrip(
                         Text(
                             text = labelText,
                             color = if (isSelected) Color.White else nameColor,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1
                         )
                     }
@@ -1501,29 +1661,30 @@ private fun QuickMaterialStrip(
         }
 
         Surface(
-            color = Color(0xFF1A2333),
-            shape = RoundedCornerShape(8.dp),
+            color = Color(0xFF1C2738),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .height(36.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .height(42.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onOpenAllMaterials)
                 .testTag("all_materials_button")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 9.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 11.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Layers,
                     contentDescription = "All materials",
                     tint = Color(0xFF93C5FD),
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Text(
                     text = "All",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFE2E8F0),
                     maxLines = 1
                 )
@@ -1539,16 +1700,18 @@ private fun NativeToolPanel(
     onOpenPowderMix: () -> Unit,
     onCustomizeConcrete: () -> Unit,
     onConfigureExploder: () -> Unit,
+    onConfigureBattery: () -> Unit,
+    onOpenCustomDynamite: () -> Unit,
     onSelectBrushLevel: (Int) -> Unit,
     onInspectSelected: () -> Unit,
     onRequestClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        // Consolidated Tool Bar + Contextual Chemistry Action (Mix / Concrete Color / Exploder Tune)
+        // Spacious Tool Bar + Contextual Action (Battery / Dynamite / Mix / Concrete / Exploder)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1572,32 +1735,33 @@ private fun NativeToolPanel(
                             SegmentedButtonDefaults.colors(
                                 activeContainerColor = Color(0xFF3B2E04),
                                 activeContentColor = tapYellow,
-                                inactiveContainerColor = Color(0xFF131924)
+                                inactiveContainerColor = Color(0xFF151C28)
                             )
                         } else {
                             SegmentedButtonDefaults.colors(
-                                inactiveContainerColor = Color(0xFF131924)
+                                inactiveContainerColor = Color(0xFF151C28)
                             )
                         },
                         icon = {},
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .height(34.dp)
+                            .height(42.dp)
                             .testTag(tag)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = if (isTap) "Continuous Tap" else null,
                                 tint = if (isTap) tapYellow else androidx.compose.material3.LocalContentColor.current,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = mode.label,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1606,7 +1770,75 @@ private fun NativeToolPanel(
                 }
             }
 
-            if (state.selectedMaterialId == MaterialType.CONCRETE.id && state.toolMode == ToolMode.PEN) {
+            if (state.toolMode == ToolMode.PEN &&
+                (state.selectedMaterialId == MaterialType.BATTERY.id ||
+                    state.selectedMaterialId == MaterialType.BATTERY_POS.id ||
+                    state.selectedMaterialId == MaterialType.BATTERY_NEG.id)
+            ) {
+                Surface(
+                    color = Color(0xFF064E3B),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xFF34D399).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onConfigureBattery)
+                        .testTag("quick_battery_config_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BatteryChargingFull,
+                            contentDescription = "Battery settings",
+                            tint = Color(0xFF6EE7B7),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "${state.batteryVoltage.toInt()}V•${state.batteryAmps.toInt()}A",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else if (state.toolMode == ToolMode.PEN && state.selectedMaterialId == MaterialType.DYNAMITE.id) {
+                Surface(
+                    color = Color(0xFF7F1D1D),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xFFF87171).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenCustomDynamite)
+                        .testTag("quick_custom_dynamite_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Custom bomb builder",
+                            tint = Color(0xFFFCA5A5),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Build",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else if (state.selectedMaterialId == MaterialType.CONCRETE.id && state.toolMode == ToolMode.PEN) {
                 val concreteSwatch = remember(state.blockConfigsVersion) {
                     Color(BlockConfigRegistry.concreteBaseColor)
                 }
@@ -1617,22 +1849,22 @@ private fun NativeToolPanel(
                         Icon(
                             imageVector = Icons.Rounded.Palette,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     },
                     trailingIcon = {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(11.dp)
                                 .clip(CircleShape)
                                 .background(concreteSwatch)
                                 .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
                         )
                     },
-                    label = { Text("Color", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    label = { Text("Color", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(34.dp)
+                        .height(42.dp)
                         .testTag("quick_concrete_color_button")
                 )
             } else if (state.selectedMaterialId == MaterialType.EXPLODER.id && state.toolMode == ToolMode.PEN) {
@@ -1645,10 +1877,10 @@ private fun NativeToolPanel(
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     },
-                    label = { Text("$power/$sens", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                    label = { Text("$power/$sens", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFF7F1D1D),
                         selectedLabelColor = Color(0xFFFCA5A5),
@@ -1656,37 +1888,40 @@ private fun NativeToolPanel(
                     ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(34.dp)
+                        .height(42.dp)
                         .testTag("quick_exploder_config_button")
                 )
             } else if (state.toolMode == ToolMode.PEN && isMachineMaterialId(state.selectedMaterialId)) {
                 val machineHint = when (state.selectedMaterialId) {
-                    MaterialType.MIXER.id -> "2px • Drag/Aim"
-                    MaterialType.SWITCH.id -> "Tap to Flip"
-                    MaterialType.SOLAR_CELL.id -> "PV • Sunlight"
-                    else -> "Wire • ${MaterialCatalog.formula(state.selectedMaterialId)}"
+                    MaterialType.MIXER.id -> "2px Aim"
+                    MaterialType.SWITCH.id -> "Tap Flip"
+                    MaterialType.SOLAR_CELL.id -> "PV Cell"
+                    MaterialType.T_REX.id -> "Hunt"
+                    MaterialType.CHICKEN.id -> "Spawn"
+                    else -> MaterialCatalog.formula(state.selectedMaterialId)
                 }
                 val accent = MaterialCatalog.composeAccentColor(state.selectedMaterialId)
                 Surface(
                     color = Color(0xFF0E1B2E),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
                         .clickable(onClick = onInspectSelected)
                         .testTag("quick_machine_badge_button")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 7.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp)
                     ) {
-                        MachineIconBadge(materialId = state.selectedMaterialId, size = 16.dp)
+                        MachineIconBadge(materialId = state.selectedMaterialId, size = 18.dp)
                         Text(
                             text = machineHint,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFE0F2FE),
                             maxLines = 1
                         )
@@ -1695,29 +1930,30 @@ private fun NativeToolPanel(
             }
 
             Surface(
-                color = Color(0xFF1A2333),
-                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF1C2738),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onOpenPowderMix)
                     .testTag("auto_powder_mix_shortcut_button")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 9.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Grain,
                         contentDescription = "Auto powder mix",
                         tint = Color(0xFFA5B4FC),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Mix",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFE2E8F0),
                         maxLines = 1
                     )
@@ -1729,30 +1965,31 @@ private fun NativeToolPanel(
             BrushSizeScale.formatBrushVolume(BrushSizeScale.volumeMlForLevel(state.brushLevel))
         }
 
-        // Precision Brush Size row + Info + Clear
+        // Spacious Brush Size row + Info + Clear
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Surface(
-                color = Color(0xFF131924),
-                shape = RoundedCornerShape(7.dp),
+                color = Color(0xFF151C28),
+                shape = RoundedCornerShape(9.dp),
                 modifier = Modifier.testTag("brush_level_badge")
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "${state.brushLevel}/${BrushSizeScale.MAX_LEVEL}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFFE2E8F0),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 1
                     )
                     Text(
                         text = brushVolumeLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        fontSize = 10.5.sp,
                         color = Color(0xFF94A3B8),
                         maxLines = 1
                     )
@@ -1768,47 +2005,48 @@ private fun NativeToolPanel(
                 steps = BrushSizeScale.MAX_LEVEL - BrushSizeScale.MIN_LEVEL - 1,
                 modifier = Modifier
                     .weight(1f)
-                    .height(30.dp)
+                    .height(40.dp)
                     .testTag("brush_size_slider")
             )
 
             IconButton(
                 onClick = onInspectSelected,
-                modifier = Modifier.testTag("inspect_selected_material_button")
+                modifier = Modifier.size(48.dp).testTag("inspect_selected_material_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Info,
                     contentDescription = "Material thermodynamic specs",
-                    tint = Color(0xFF94A3B8),
-                    modifier = Modifier.size(19.dp)
+                    tint = Color(0xFFCBD5E1),
+                    modifier = Modifier.size(21.dp)
                 )
             }
 
             Surface(
-                color = Color(0xFF281216),
-                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF2B1217),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(0.75.dp, Color(0xFFF87171).copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFFF87171).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                     .clickable(onClick = onRequestClear)
                     .testTag("clear_page_button")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.padding(horizontal = 9.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteSweep,
                         contentDescription = null,
                         tint = Color(0xFFFCA5A5),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                     Text(
                         text = "Clear",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFFCA5A5),
                         maxLines = 1
                     )

@@ -98,7 +98,7 @@ Every flammable fuel, solid, and reactive powder displays a four-digit **`Flamea
 
 ---
 
-## 4. Complete Material Catalog (121 Built-In Selectable Items + 25 Custom Blend Slots & 11 Automatic States)
+## 4. Complete Material Catalog (126 Built-In Selectable Items + 25 Custom Blend Slots & 11 Automatic States)
 
 ### Category 1: Fuels & Oils (19)
 - **Kerosene (RP-1)** (`C₁₂H₂₆`) — `Flameability 16/28` — `ρ 0.81` • `HYDROCARBON` • Refined rocket kerosene; mixes with oils, floats on water, burns slowly top-down with clean orange-gold flame.
@@ -193,12 +193,13 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Igniter Torch** (`1800°C`) — Non-flammable — Fixed `1,800°C` solid heater block for boilers, nozzles, and high-temp ignition.
 - **Spark Ember** (`Spark`) — Non-flammable — Ballistic `1,450°C` glowing ember that arcs under gravity, bounces off walls, and lights metals & powders.
 
-### Category 8: Walls & Solids (23)
+### Category 8: Walls & Solids (24)
 - **Solid Concrete** (`CaSiO₃`) — Non-flammable — Color-customizable structural concrete wall (only Concrete supports color customization; defaults to gray). Melts above `1,650°C`.
 - **Brick Wall** (`Al₂O₃·SiO₂`) — Non-flammable — Kiln-fired masonry terracotta brick wall with mortar pattern; melts into `Lava` above `1,520°C`.
 - **Indestructible** (`Absolute`) — Non-flammable — Unbreakable armored barrier immune to blasts, `Nitric Acid`, `Sulfuric Acid`, thermite, lava, and all temperatures (use Eraser to remove).
 - **Wood Plank** (`Timber`) — `Flameability 23/43` — Structural timber barrier that holds liquids dry until lit, then burns briskly like real wood into `Wood Ash`, `Charcoal Dust`, and smoke.
 - **Exploder Block** (`HE-Core`) — `Flameability 76/34` — Programmable high-explosive solid block (defaults shown; editable **Explosiveness `1–10`** and **Lighting-Up Sensitivity `1–10`** update its live `Flameability XX/YY`).
+- **Dynamite Bomb** (`TNT-Stick`) — Non-flammable — `ρ 1.65` • Movable, throwable dynamite stick that stays in your hand while dragging. Tap to light its fuse, flick to throw, or drop it hard to detonate. Build custom bombs packed with any existing powders and items via the **Custom Dynamite** builder.
 - **Thermal Ceramic** (`ZrO₂-Tile`) — Non-flammable — Translucent aerospace `1%` conductivity thermal insulator tile; resists acids, shows internal chamber reactions clearly, and withstands up to `2,500°C`.
 - **Copper Pipe Wall** (`Cu(s)`) — Non-flammable — `98%` conductivity copper exchanger wall; conducts heat faster than steel, tints flames emerald-green, and melts at `1,085°C`.
 - **Obsidian** (`Volcanic`) — Non-flammable — Blast-resistant dark volcanic mineral wall; holds molten `Lava` safely up to `1,650°C`.
@@ -227,10 +228,10 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Lithium** (`Li`) — `Flameability 24/40` — `ρ 0.53` • Lightest solid metal; floats high on oils & `Water`, fizzing crimson-magenta flames upon touching Water.
 - **White Phosphorus** (`P₄`) — `Flameability 22/27` — `ρ 1.82` • Pyrophoric waxy element; auto-ignites spontaneously above `34°C` with thick smoke unless stored under `Water`.
 
-### Category 10: Machines & Electricity (15)
+### Category 10: Machines & Electricity (19)
 - **Mixer Bucket** (`Mix-2px`) — Non-flammable — `ρ 7.80` • Drag on canvas to aim the sky-blue outline and release to stamp a bucket-shaped blending chamber (`Mixer Housing` walls + spinning `Mixer Impeller` blades) that churns & crafts trapped powders and fluids and jets them out its bottom `2px` discharge hole at high speed.
 - **Mixer Impeller** (`Agitate`) — Non-flammable — `ρ 7.90` • Motorized turbine blade that swirls & blends adjacent powders and liquids and accelerates downward flow; spins extra fast when wired to a `Power Cell` or `Solar Generator`.
-- **Copper Wire** (`Cu-Wire`) — Non-flammable — `ρ 8.96` • `96%` conductivity electrical conductor carrying power losslessly in 8 directions from `Power Cell` or `Solar Generator` blocks through closed `Power Switch` relays to machines and conductive metals; melts above `1,085°C`.
+- **Copper Wire** (`Cu-Wire`) — Non-flammable — `ρ 8.96` • `96%` conductivity electrical conductor carrying power losslessly in 8 directions from `Power Cell`, `Battery + Pole`/`Battery − Pole`, or `Solar Generator` blocks through closed `Power Switch` relays to machines and conductive metals; Joule-heats with Kelvin glow and melts above `1,085°C`.
 - **Power Cell** (`12V-Li`) — Non-flammable — `ρ 2.45` • Constant 15V DC power source energizing connected `Copper Wire`, closed `Power Switch` gates, conductive metals, and electric machines.
 - **Power Switch** (`ON/OFF`) — Non-flammable — `ρ 4.20` • Interactive circuit toggle relay (defaults ON). Tap an existing switch block on canvas with Pen to flip it ON/OFF without painting over it.
 - **Tesla Arc Coil** (`HV-Arc`) — Non-flammable — `ρ 7.80` • High-voltage discharge coil that fires electric `Spark Ember` bolts across `2–6` cell air gaps whenever powered.
@@ -243,6 +244,10 @@ Default specs before customization (live `Flameability XX/YY` updates automatica
 - **Updraft Blower** (`Fan-Up`) — Non-flammable — `ρ 5.60` • High-lift upward impeller fan pulling powders, liquids, flames, and gases straight upward `-Y` (`3.5` lift when powered).
 - **Centrifuge** (`Split-ρ`) — Non-flammable — `ρ 8.10` • High-G hydrocyclone density separator that actively sorts nearby mixed liquids and powders by density (heavy down, light up); radius & force triple when powered.
 - **Solar Generator** (`PV-Cell`) — Non-flammable — `ρ 2.90` • Photovoltaic panel outputting clean `12V` electricity whenever exposed to unobstructed overhead light (including through `Lab Glass`) or bright nearby `Flame`/`Spark Ember`/`Lava` glow; cuts power automatically when shaded.
+- **Battery + Pole** (`+V`) — Non-flammable — `ρ 2.60` • Positive (`+`) red battery terminal with customizable Voltage (`1.5–240V`), Amps (`0.5–100A`), and polarity flip in **Battery Config**. Connect to `Battery − Pole` via wires, metals, lead, iron dust, or salt water: short loops heat and melt the wire; long loops overheat the battery until it blasts.
+- **Battery − Pole** (`−V`) — Non-flammable — `ρ 2.60` • Negative (`−`) blue battery ground terminal paired with `Battery + Pole` to drive real polarized circuits that Joule-heat metals, conductive powders, lead, and salt water into realistic Kelvin blackbody glow.
+- **Robotic T-Rex** (`BioMech`) — Non-flammable — `ρ 3.20` • Autonomous articulated robotic T-Rex creature that patrols with heavy footsteps, hunts and eats `Chicken` entities, recoils from nearby explosions, sizzles and dissolves under acid drops, and burns under fire.
+- **Chicken** (`Gallus`) — Non-flammable — `ρ 1.15` • Lively autonomous chicken that pecks, flaps, and scurries away from `Robotic T-Rex` predators and nearby blasts; vulnerable to acids, explosions, and fire.
 
 ### Automatic & Tool-Placed Simulation States (11 Non-Palette States)
 - **Vacuum / Air** (`N₂/O₂`): Empty chamber air supplying surface oxygen.

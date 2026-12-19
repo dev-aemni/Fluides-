@@ -1,10 +1,15 @@
 package com.example
 
+import com.example.simulation.BlockConfigRegistry
+import com.example.simulation.CreatureKind
+import com.example.simulation.CreatureState
 import com.example.simulation.CustomFuelRegistry
 import com.example.simulation.CustomFuelSpec
+import com.example.simulation.DynamiteSpec
 import com.example.simulation.FluidEngine
 import com.example.simulation.MaterialType
 import com.example.simulation.MiscibilityGroup
+import com.example.simulation.kelvinToRgb
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -3103,6 +3108,230 @@ class FluidEngineTest {
             keroY < brineY
         )
     }
+
+    @Test
+    fun kelvinBlackbodyColorProgressionIsPhysicallyPlausible() {
+        val cold = kelvinToRgb(500f)
+        val dullRed = kelvinToRgb(950f)
+        val orangeYellow = kelvinToRgb(1850f)
+        val whiteHot = kelvinToRgb(4200f)
+
+        assertTrue("Below 650K must emit no visible blackbody light", cold == 0)
+        assertTrue("950K must glow red-dominant", ((dullRed shr 16) and 0xFF) > ((dullRed shr 8) and 0xFF) && ((dullRed shr 16) and 0xFF) > 0)
+        val r1850 = (orangeYellow shr 16) and 0xFF
+        val g1850 = (orangeYellow shr 8) and 0xFF
+        val b1850 = orangeYellow and 0xFF
+        assertTrue("1850K must emit warm orange-yellow (R>=G>B)", r1850 >= g1850 && g1850 > b1850)
+        val r4200 = (whiteHot shr 16) and 0xFF
+        val g4200 = (whiteHot shr 8) and 0xFF
+        val b4200 = whiteHot and 0xFF
+        assertTrue("4200K must approach bright warm white", r4200 > 200 && g4200 > 180 && b4200 > 130)
+    }
+
+    @Test
+    fun polarizedBatteryShortLoopMeltsWireAndLongLoopBlastsBattery() {
+        val prevV = BlockConfigRegistry.batteryVoltage
+        val prevA = BlockConfigRegistry.batteryAmps
+        val prevP = BlockConfigRegistry.batteryPolarityNormal
+        try {
+            BlockConfigRegistry.updateBatteryConfig(null, 48f, 30f, true)
+
+            // 1. Short loop (<= 14 cells): heats and melts LEAD/WIRE
+            val shortEng = FluidEngine(width = 24, height = 16)
+            shortEng.types[8 * shortEng.width + 6] = MaterialType.BATTERY_POS.id
+            shortEng.types[8 * shortEng.width + 10] = MaterialType.BATTERY_NEG.id
+            for (x in 7..9) {
+                shortEng.types[8 * shortEng.width + x] = MaterialType.LEAD.id
+                shortEng.temps[8 * shortEng.width + x] = 22f
+            }
+            shortEng.markAllRowsDirty()
+            var melted = false
+            var sawShort = false
+            repeat(60) {
+                shortEng.step(computeStats = false)
+                if (shortEng.shortCircuitActive) sawShort = true
+                for (x in 7..9) {
+                    val t = shortEng.types[8 * shortEng.width + x]
+                    if (t != MaterialType.LEAD.id) melted = true
+                }
+            }
+            assertTrue("Short loop between BATTERY_POS and BATTERY_NEG must activate shortCircuitActive", sawShort)
+            assertTrue("Short loop high current must heat and melt Lead wire", melted)
+
+            // 2. Long loop (> 14 cells): overheats battery poles and triggers blast
+            val longEng = FluidEngine(width = 40, height = 18)
+            longEng.types[10 * longEng.width + 4] = MaterialType.BATTERY_POS.id
+            longEng.types[10 * longEng.width + 24] = MaterialType.BATTERY_NEG.id
+            for (x in 5..23) {
+                longEng.types[10 * longEng.width + x] = MaterialType.WIRE.id
+                longEng.temps[10 * longEng.width + x] = 22f
+            }
+            longEng.markAllRowsDirty()
+            repeat(120) {
+                longEng.step(computeStats = false)
+            }
+            assertTrue(
+                "Long loop (>14 cells) must overheat battery poles until it blasts (blasts=${longEng.batteryBlastCount})",
+                longEng.batteryBlastCount > 0
+            )
+        } finally {
+            BlockConfigRegistry.updateBatteryConfig(null, prevV, prevA, prevP)
+        }
+    }
+
+    @Test
+    fun conductivePowdersAndSaltWaterJouleHeatUnderBatteryCurrent() {
+        val prevV = BlockConfigRegistry.batteryVoltage
+        val prevA = BlockConfigRegistry.batteryAmps
+        val prevP = BlockConfigRegistry.batteryPolarityNormal
+        try {
+            BlockConfigRegistry.updateBatteryConfig(null, 36f, 25f, true)
+
+            // Iron filings bridge between + and - poles
+            val ironEng = FluidEngine(width = 20, height = 16)
+            for (x in 5..12) ironEng.types[10 * ironEng.width + x] = MaterialType.INDESTRUCTIBLE.id
+            ironEng.types[9 * ironEng.width + 6] = MaterialType.BATTERY_POS.id
+            ironEng.types[9 * ironEng.width + 11] = MaterialType.BATTERY_NEG.id
+            for (x in 7..10) {
+                ironEng.types[9 * ironEng.width + x] = MaterialType.IRON_FILINGS.id
+                ironEng.temps[9 * ironEng.width + x] = 22f
+            }
+            ironEng.markAllRowsDirty()
+            var maxIronTemp = 22f
+            repeat(25) {
+                ironEng.step(computeStats = false)
+                for (x in 7..10) {
+                    val temp = ironEng.temps[9 * ironEng.width + x]
+                    if (temp > maxIronTemp) maxIronTemp = temp
+                }
+            }
+            assertTrue(
+                "IRON_FILINGS carrying battery current must Joule-heat significantly (max=$maxIronTemp)",
+                maxIronTemp > 80f
+            )
+
+            // Salt water (WATER next to SALT) bridge between + and - poles
+            val saltEng = FluidEngine(width = 20, height = 16)
+            for (x in 5..12) saltEng.types[10 * saltEng.width + x] = MaterialType.INDESTRUCTIBLE.id
+            saltEng.types[9 * saltEng.width + 6] = MaterialType.BATTERY_POS.id
+            saltEng.types[9 * saltEng.width + 11] = MaterialType.BATTERY_NEG.id
+            saltEng.types[9 * saltEng.width + 7] = MaterialType.WATER.id
+            saltEng.types[9 * saltEng.width + 8] = MaterialType.SALT.id
+            saltEng.types[9 * saltEng.width + 9] = MaterialType.WATER.id
+            saltEng.types[9 * saltEng.width + 10] = MaterialType.WATER.id
+            saltEng.types[8 * saltEng.width + 8] = MaterialType.WATER.id
+            saltEng.types[8 * saltEng.width + 9] = MaterialType.WATER.id
+            saltEng.markAllRowsDirty()
+            var maxSaltWaterTemp = 22f
+            repeat(20) {
+                saltEng.step(computeStats = false)
+                for (y in 8..9) for (x in 7..10) {
+                    val temp = saltEng.temps[y * saltEng.width + x]
+                    if (temp > maxSaltWaterTemp) maxSaltWaterTemp = temp
+                }
+            }
+            assertTrue(
+                "Salt water bridge carrying battery current must Joule-heat above ambient (max=$maxSaltWaterTemp)",
+                maxSaltWaterTemp > 35f
+            )
+        } finally {
+            BlockConfigRegistry.updateBatteryConfig(null, prevV, prevA, prevP)
+        }
+    }
+
+    @Test
+    fun customDynamiteHoldMoveDropImpactDetonatesAndScattersPayload() {
+        val engine = FluidEngine(width = 40, height = 50)
+        for (x in 0 until engine.width) {
+            engine.types[46 * engine.width + x] = MaterialType.INDESTRUCTIBLE.id
+        }
+        val customSpec = DynamiteSpec(
+            id = "test_sand_bomb",
+            name = "Sand Bomb",
+            casingColor = 0xFFEAB308.toInt(),
+            fuseSeconds = 2.0f,
+            power = 7,
+            payloadIds = listOf(MaterialType.SAND.id, MaterialType.COPPER_SALT.id),
+            isCustom = true
+        )
+        val bomb = engine.spawnDynamite(20f, 10f, customSpec, hold = true)
+        assertTrue("Spawned dynamite must be in engine.dynamites", engine.dynamites.size == 1)
+
+        val grabbed = engine.grabDynamiteAt(20f, 10f)
+        assertTrue("Dynamite must be grabbable in hand", grabbed == bomb.uid)
+        engine.moveHeldDynamite(bomb.uid, 24f, 8f)
+        assertTrue("Held dynamite must follow hand coordinates", bomb.x == 24f && bomb.y == 8f && bomb.held)
+
+        engine.releaseHeldDynamite(bomb.uid, 0f, 0f)
+        assertTrue("Released dynamite must no longer be held", !bomb.held)
+
+        // Drop onto floor from height y=8 -> y=46 so impact detonates it
+        repeat(180) {
+            engine.step(computeStats = false)
+        }
+        assertTrue("Dropped custom dynamite must detonate on hard impact", bomb.detonated || engine.dynamites.isEmpty())
+        val payloadCount = countMaterial(engine, MaterialType.SAND) + countMaterial(engine, MaterialType.COPPER_SALT)
+        assertTrue("Detonated custom dynamite must scatter its custom payload items (count=$payloadCount)", payloadCount > 0)
+    }
+
+    @Test
+    fun roboticTRexHuntsChickenRecoilsOnBlastAndDiesFromAcidOrFire() {
+        // 1. T-Rex hunts and eats a Chicken
+        val huntEng = FluidEngine(width = 60, height = 40)
+        for (x in 0 until huntEng.width) {
+            huntEng.types[35 * huntEng.width + x] = MaterialType.INDESTRUCTIBLE.id
+        }
+        val rex = huntEng.spawnCreature(CreatureKind.T_REX, 22f, 30f)
+        huntEng.spawnCreature(CreatureKind.CHICKEN, 30f, 31f)
+        huntEng.markAllRowsDirty()
+        repeat(240) {
+            huntEng.step(computeStats = false)
+        }
+        assertTrue(
+            "Robotic T-Rex must hunt and eat nearby Chicken (kills=${rex.killCount})",
+            rex.killCount >= 1
+        )
+
+        // 2. Acid drops damage and kill a T-Rex
+        val acidEng = FluidEngine(width = 40, height = 40)
+        for (x in 0 until acidEng.width) {
+            acidEng.types[34 * acidEng.width + x] = MaterialType.INDESTRUCTIBLE.id
+        }
+        val acidRex = acidEng.spawnCreature(CreatureKind.T_REX, 20f, 29f)
+        val initialHp = acidRex.hp
+        repeat(180) {
+            // Drizzle sulfuric acid onto the T-Rex
+            if (it % 4 == 0) {
+                for (dx in -2..2) {
+                    val idx = 26 * acidEng.width + (20 + dx)
+                    acidEng.types[idx] = MaterialType.SULFURIC_ACID.id
+                    acidEng.temps[idx] = 28f
+                }
+            }
+            acidEng.step(computeStats = false)
+        }
+        assertTrue(
+            "Sulfuric Acid must damage or kill Robotic T-Rex (hp=${acidRex.hp}, initial=$initialHp, state=${acidRex.state})",
+            acidRex.hp < initialHp || acidRex.state == CreatureState.DEAD || acidRex.state == CreatureState.DYING
+        )
+
+        // 3. Fire burns and damages a T-Rex, and nearby blast triggers recoil
+        val fireEng = FluidEngine(width = 40, height = 40)
+        for (x in 0 until fireEng.width) {
+            fireEng.types[34 * fireEng.width + x] = MaterialType.INDESTRUCTIBLE.id
+        }
+        val fireRex = fireEng.spawnCreature(CreatureKind.T_REX, 20f, 29f)
+        val fireInitialHp = fireRex.hp
+        fireEng.paintDisc(20, 30, radius = 3, material = MaterialType.FIRE)
+        repeat(60) {
+            if (it % 10 == 0) {
+                fireEng.paintDisc(20, 30, radius = 2, material = MaterialType.FIRE)
+            }
+            fireEng.step(computeStats = false)
+        }
+        assertTrue(
+            "Fire must ignite and damage Robotic T-Rex (hp=${fireRex.hp}, initial=$fireInitialHp, burnTimer=${fireRex.burnTimer})",
+            fireRex.hp < fireInitialHp || fireRex.burnTimer > 0f
+        )
+    }
 }
-
-

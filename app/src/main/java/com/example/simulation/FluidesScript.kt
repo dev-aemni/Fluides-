@@ -317,6 +317,11 @@ object FluidesScriptParser {
         reg(MaterialType.VACUUM_FAN.id, "vacuum_fan", "updraft_blower", "blower", "fan")
         reg(MaterialType.CENTRIFUGE.id, "centrifuge", "separator", "hydrocyclone")
         reg(MaterialType.SOLAR_CELL.id, "solar_cell", "solar_generator", "pv_cell", "solar")
+        reg(MaterialType.BATTERY_POS.id, "battery_pos", "battery_plus", "pos_pole")
+        reg(MaterialType.BATTERY_NEG.id, "battery_neg", "battery_minus", "neg_pole")
+        reg(MaterialType.DYNAMITE.id, "dynamite", "tnt", "dynamite_bomb", "bomb")
+        reg(MaterialType.T_REX.id, "t_rex", "trex", "robot_trex", "dinosaur")
+        reg(MaterialType.CHICKEN.id, "chicken", "hen", "bird")
         return m
     }
 

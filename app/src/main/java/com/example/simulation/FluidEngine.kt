@@ -179,6 +179,24 @@ class FluidEngine(
     private var hasAnyActiveThermoRow = true
     private var hasAnyRenderDirtyRow = true
 
+    // Dynamic rigid-body & creature entities (throwable Dynamites, Robotic T-Rex, Chickens)
+    val dynamites = mutableListOf<DynamiteEntity>()
+    val creatures = mutableListOf<CreatureEntity>()
+    private var nextEntityUid = 1
+    private var prevRenderHadEntities = false
+
+    // Dual-pole battery circuit buffers & telemetry
+    private val electricDistPos = IntArray(size)
+    private val electricDistNeg = IntArray(size)
+    private val electricPosQueue = IntArray(size)
+    private val electricNegQueue = IntArray(size)
+    @Volatile var shortCircuitActive: Boolean = false
+        private set
+    @Volatile var lastShortPathLength: Int = 0
+        private set
+    @Volatile var batteryBlastCount: Int = 0
+        private set
+
     // Per-cell thermal/contact sense scratch flags (avoids allocations in extracted thermo helpers)
     private var senseOpenFlame = false
     private var senseBurningNeighbor = false
@@ -193,7 +211,9 @@ class FluidEngine(
     private var senseRadioNeighbors = 0
     private var senseAirOrGasContact = false
 
-    fun hasRenderActivity(): Boolean = hasAnyActiveThermoRow || activeFxParticleCount > 0 || thermalVision || hasAnyRenderDirtyRow || electricGridActive
+    fun hasRenderActivity(): Boolean =
+        hasAnyActiveThermoRow || activeFxParticleCount > 0 || thermalVision ||
+            hasAnyRenderDirtyRow || electricGridActive || dynamites.isNotEmpty() || creatures.isNotEmpty()
 
     private class FastRng(var state: Int = 0x6D2B79F5) {
         fun nextFloat(): Float {
@@ -378,6 +398,7 @@ class FluidEngine(
                 id == MaterialType.HYDROCHLORIC_ACID.id || id == MaterialType.CITRIC_ACID.id
 
             matIsConductor[idInt] = id == MaterialType.WIRE.id || id == MaterialType.BATTERY.id ||
+                id == MaterialType.BATTERY_POS.id || id == MaterialType.BATTERY_NEG.id ||
                 id == MaterialType.SWITCH.id || id == MaterialType.MIXER_ROTOR.id ||
                 id == MaterialType.MIXER_WALL.id || id == MaterialType.ARC_COIL.id ||
                 id == MaterialType.E_HEATER.id || id == MaterialType.CRYO_COOLER.id ||
@@ -391,11 +412,16 @@ class FluidEngine(
                 id == MaterialType.SOLID_GALLIUM.id || id == MaterialType.TIN.id ||
                 id == MaterialType.MERCURY.id || id == MaterialType.LIQUID_GALLIUM.id ||
                 id == MaterialType.MOLTEN_METAL.id || id == MaterialType.MOLTEN_TIN.id ||
+                id == MaterialType.IRON_FILINGS.id || id == MaterialType.ALUMINUM_DUST.id ||
+                id == MaterialType.TITANIUM_POWDER.id || id == MaterialType.COPPER_SALT.id ||
+                id == MaterialType.CHARCOAL_DUST.id || id == MaterialType.COAL_DUST.id ||
                 id == MaterialType.HEAVY_BRINE.id || id == MaterialType.WATER.id ||
                 id == MaterialType.SULFURIC_ACID.id || id == MaterialType.NITRIC_ACID.id ||
                 id == MaterialType.HYDROCHLORIC_ACID.id
 
-            matIsMachine[idInt] = id == MaterialType.BATTERY.id || id == MaterialType.MIXER_ROTOR.id ||
+            matIsMachine[idInt] = id == MaterialType.BATTERY.id ||
+                id == MaterialType.BATTERY_POS.id || id == MaterialType.BATTERY_NEG.id ||
+                id == MaterialType.MIXER_ROTOR.id ||
                 id == MaterialType.ARC_COIL.id || id == MaterialType.E_HEATER.id ||
                 id == MaterialType.CRYO_COOLER.id || id == MaterialType.TURBO_PUMP.id ||
                 id == MaterialType.GRINDER.id || id == MaterialType.SWITCH.id || id == MaterialType.WIRE.id ||
@@ -524,6 +550,11 @@ class FluidEngine(
         liquidParticleCount = 0
         averageTempC = ambientTempC
         maxTempC = ambientTempC
+        dynamites.clear()
+        creatures.clear()
+        shortCircuitActive = false
+        lastShortPathLength = 0
+        batteryBlastCount = 0
     }
 
     fun loadSnapshot(
@@ -687,6 +718,18 @@ class FluidEngine(
         val downDx = dominantDownDx()
         val downDy = dominantDownDy()
         val hasGrav = abs(gravityX) + abs(gravityY) >= 0.08f
+        if (materialId == MaterialType.DYNAMITE.id && !erase) {
+            spawnDynamite(centerX.toFloat(), centerY.toFloat(), hold = false)
+            return 1
+        }
+        if (materialId == MaterialType.T_REX.id && !erase) {
+            spawnCreature(CreatureKind.T_REX, centerX.toFloat(), centerY.toFloat())
+            return 1
+        }
+        if (materialId == MaterialType.CHICKEN.id && !erase) {
+            spawnCreature(CreatureKind.CHICKEN, centerX.toFloat(), centerY.toFloat())
+            return 1
+        }
         val solidOrd = PhaseState.SOLID.ordinal
         val gasOrd = PhaseState.GAS.ordinal
         val liqOrd = PhaseState.LIQUID.ordinal
@@ -1459,6 +1502,9 @@ class FluidEngine(
             stepWavePropagationAndHeavyMixing()
         }
         stepFxParticles()
+        if (dynamites.isNotEmpty() || creatures.isNotEmpty()) {
+            stepDynamicEntities()
+        }
         if (computeStats) {
             recomputeStats()
         }
@@ -1583,6 +1629,8 @@ class FluidEngine(
     private fun isCircuitLinkConductor(id: Byte, idx: Int): Boolean = when (id) {
         MaterialType.WIRE.id,
         MaterialType.BATTERY.id,
+        MaterialType.BATTERY_POS.id,
+        MaterialType.BATTERY_NEG.id,
         MaterialType.SOLAR_CELL.id,
         MaterialType.MIXER_ROTOR.id,
         MaterialType.MIXER_WALL.id,
@@ -1611,8 +1659,36 @@ class FluidEngine(
         MaterialType.MERCURY.id,
         MaterialType.LIQUID_GALLIUM.id,
         MaterialType.MOLTEN_METAL.id,
-        MaterialType.MOLTEN_TIN.id -> true
+        MaterialType.MOLTEN_TIN.id,
+        MaterialType.IRON_FILINGS.id,
+        MaterialType.ALUMINUM_DUST.id,
+        MaterialType.TITANIUM_POWDER.id,
+        MaterialType.CHARCOAL_DUST.id,
+        MaterialType.COAL_DUST.id -> true
         else -> false
+    }
+
+    private fun isSaltWaterCell(x: Int, y: Int, idx: Int, id: Byte): Boolean {
+        if (id == MaterialType.HEAVY_BRINE.id) return true
+        if (id != MaterialType.WATER.id) return false
+        val w = width
+        val h = height
+        val saltId = MaterialType.SALT.id
+        val brineId = MaterialType.HEAVY_BRINE.id
+        val copperSaltId = MaterialType.COPPER_SALT.id
+        for (oy in -1..1) {
+            val ny = y + oy
+            if (ny !in 0 until h) continue
+            val row = ny * w
+            for (ox in -1..1) {
+                if (ox == 0 && oy == 0) continue
+                val nx = x + ox
+                if (nx !in 0 until w) continue
+                val nid = types[row + nx]
+                if (nid == saltId || nid == brineId || nid == copperSaltId) return true
+            }
+        }
+        return false
     }
 
     private fun isAqueousConductor(id: Byte): Boolean = when (id) {
@@ -1630,19 +1706,29 @@ class FluidEngine(
         val h = height
         val nTotal = size
         electricCharge.fill(0)
+        electricDistPos.fill(-1)
+        electricDistNeg.fill(-1)
         var head = 0
         var tail = 0
         var qCount = 0
+        var posHead = 0
+        var posTail = 0
+        var posCount = 0
+        var negHead = 0
+        var negTail = 0
+        var negCount = 0
         var hasElectricParts = false
         var hasPowerSource = false
 
         val batId = MaterialType.BATTERY.id
+        val batPosId = MaterialType.BATTERY_POS.id
+        val batNegId = MaterialType.BATTERY_NEG.id
         val solarId = MaterialType.SOLAR_CELL.id
         for (i in 0 until nTotal) {
             val id = types[i]
             if (id == MaterialType.EMPTY.id) continue
             val idInt = id.toInt() and 0xFF
-            if (id == batId) {
+            if (id == batId || id == batPosId) {
                 hasElectricParts = true
                 hasPowerSource = true
                 electricCharge[i] = 15
@@ -1650,6 +1736,24 @@ class FluidEngine(
                     electricQueue[tail] = i
                     tail = if (tail + 1 >= nTotal) 0 else tail + 1
                     qCount++
+                }
+                if (id == batPosId) {
+                    electricDistPos[i] = 0
+                    if (posCount < nTotal) {
+                        electricPosQueue[posTail] = i
+                        posTail = if (posTail + 1 >= nTotal) 0 else posTail + 1
+                        posCount++
+                    }
+                }
+            } else if (id == batNegId) {
+                hasElectricParts = true
+                hasPowerSource = true
+                electricCharge[i] = 15
+                electricDistNeg[i] = 0
+                if (negCount < nTotal) {
+                    electricNegQueue[negTail] = i
+                    negTail = if (negTail + 1 >= nTotal) 0 else negTail + 1
+                    negCount++
                 }
             } else if (id == solarId) {
                 hasElectricParts = true
@@ -1673,10 +1777,13 @@ class FluidEngine(
         }
         if (!hasElectricParts) {
             electricGridActive = false
+            shortCircuitActive = false
+            lastShortPathLength = 0
             return
         }
 
         if (hasPowerSource) {
+            // Standard power propagation for single-pole BATTERY, SOLAR_CELL, and machines
             while (qCount > 0) {
                 val cur = electricQueue[head]
                 head = if (head + 1 >= nTotal) 0 else head + 1
@@ -1715,6 +1822,102 @@ class FluidEngine(
             }
         }
 
+        // Dual-pole polarity BFS (+ to -) to compute exact shortest conductive path length
+        var minLoopPath = Int.MAX_VALUE
+        if (posCount > 0 && negCount > 0) {
+            while (posCount > 0) {
+                val cur = electricPosQueue[posHead]
+                posHead = if (posHead + 1 >= nTotal) 0 else posHead + 1
+                posCount--
+                val d = electricDistPos[cur]
+                if (d >= 160) continue
+                val cy = cur / w
+                val cx = cur - cy * w
+                for (oy in -1..1) {
+                    val ny = cy + oy
+                    if (ny !in 0 until h) continue
+                    val rowOff = ny * w
+                    for (ox in -1..1) {
+                        if (ox == 0 && oy == 0) continue
+                        val nx = cx + ox
+                        if (nx !in 0 until w) continue
+                        val nIdx = rowOff + nx
+                        val nId = types[nIdx]
+                        if (nId == MaterialType.EMPTY.id || nId == batPosId) continue
+                        val conducts = isCircuitLinkConductor(nId, nIdx) ||
+                            isMetalConductor(nId) ||
+                            ((ox == 0 || oy == 0) && isAqueousConductor(nId))
+                        if (!conducts) continue
+                        if (electricDistPos[nIdx] < 0) {
+                            electricDistPos[nIdx] = d + 1
+                            if (posCount < nTotal) {
+                                electricPosQueue[posTail] = nIdx
+                                posTail = if (posTail + 1 >= nTotal) 0 else posTail + 1
+                                posCount++
+                            }
+                        }
+                    }
+                }
+            }
+
+            while (negCount > 0) {
+                val cur = electricNegQueue[negHead]
+                negHead = if (negHead + 1 >= nTotal) 0 else negHead + 1
+                negCount--
+                val d = electricDistNeg[cur]
+                if (d >= 160) continue
+                val cy = cur / w
+                val cx = cur - cy * w
+                for (oy in -1..1) {
+                    val ny = cy + oy
+                    if (ny !in 0 until h) continue
+                    val rowOff = ny * w
+                    for (ox in -1..1) {
+                        if (ox == 0 && oy == 0) continue
+                        val nx = cx + ox
+                        if (nx !in 0 until w) continue
+                        val nIdx = rowOff + nx
+                        val nId = types[nIdx]
+                        if (nId == MaterialType.EMPTY.id || nId == batNegId) continue
+                        val conducts = isCircuitLinkConductor(nId, nIdx) ||
+                            isMetalConductor(nId) ||
+                            ((ox == 0 || oy == 0) && isAqueousConductor(nId))
+                        if (!conducts) continue
+                        if (electricDistNeg[nIdx] < 0) {
+                            electricDistNeg[nIdx] = d + 1
+                            if (negCount < nTotal) {
+                                electricNegQueue[negTail] = nIdx
+                                negTail = if (negTail + 1 >= nTotal) 0 else negTail + 1
+                                negCount++
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (i in 0 until nTotal) {
+                val dp = electricDistPos[i]
+                val dn = electricDistNeg[i]
+                if (dp >= 0 && dn >= 0) {
+                    val id = types[i]
+                    // Ignore direct pole-to-pole touching inside the battery casing itself
+                    if (id == batPosId || id == batNegId) continue
+                    val pathLen = dp + dn
+                    if (pathLen < minLoopPath) minLoopPath = pathLen
+                    if ((electricCharge[i].toInt() and 0xFF) < 15) {
+                        electricCharge[i] = 15
+                    }
+                }
+            }
+        }
+
+        val hasShortLoop = minLoopPath in 2..160
+        shortCircuitActive = hasShortLoop
+        lastShortPathLength = if (hasShortLoop) minLoopPath else 0
+        val isShortWire = hasShortLoop && minLoopPath <= 14
+        val wattsFactor = (BlockConfigRegistry.batteryWatts() / 96f).coerceIn(0.25f, 18f)
+        val batteryToBlast = mutableListOf<Int>()
+
         val downDx = dominantDownDx()
         val downDy = dominantDownDy()
         val upDx = -downDx
@@ -1736,12 +1939,89 @@ class FluidEngine(
                         matId == MaterialType.CONVEYOR_L.id ||
                         matId == MaterialType.VACUUM_FAN.id ||
                         matId == MaterialType.CENTRIFUGE.id ||
-                        matId == MaterialType.SOLAR_CELL.id
+                        matId == MaterialType.SOLAR_CELL.id ||
+                        matId == batPosId || matId == batNegId
                     ) {
                         markRowNeighborhoodDirty(y)
                     }
                 }
                 if (!applyMachines) continue
+
+                // Polarized loop physics: short wire melts wire; long wire overheats & blasts battery!
+                if (hasShortLoop) {
+                    val onLoop = electricDistPos[idx] >= 0 && electricDistNeg[idx] >= 0 &&
+                        (electricDistPos[idx] + electricDistNeg[idx] <= minLoopPath + 3)
+                    if (isShortWire) {
+                        if (onLoop && matId != batPosId && matId != batNegId && matId != batId && matId != MaterialType.SWITCH.id) {
+                            val heatDelta = when (matId) {
+                                MaterialType.WIRE.id, MaterialType.COPPER_WALL.id -> 36f * wattsFactor
+                                MaterialType.LEAD.id -> 28f * wattsFactor
+                                MaterialType.IRON_FILINGS.id, MaterialType.ALUMINUM_DUST.id,
+                                MaterialType.TITANIUM_POWDER.id, MaterialType.CHARCOAL_DUST.id -> 48f * wattsFactor
+                                else -> 24f * wattsFactor
+                            }
+                            temps[idx] = min(3200f, temps[idx] + heatDelta)
+                            markRowThermoNext(y)
+                            markRowNeighborhoodDirty(y)
+                            if (matId == MaterialType.WIRE.id && temps[idx] >= 1085f) {
+                                meltToMetal(idx, temps[idx], 1120f, MaterialType.COPPER_WALL.id, downDy)
+                                emitRadiationSpark(x, y, 6, 1850f)
+                                continue
+                            } else if (matId == MaterialType.LEAD.id && temps[idx] >= 328f) {
+                                meltToMetal(idx, temps[idx], 360f, MaterialType.LEAD.id, downDy)
+                                continue
+                            } else if (temps[idx] >= 750f && rng.nextFloat() < 0.08f) {
+                                emitFizzParticle(x, y, upDx, upDy, kelvinToRgb(temps[idx] + 273.15f))
+                            }
+                        }
+                    } else if (matId == batPosId || matId == batNegId) {
+                        // Long wire loop: internal battery resistance overheats poles until blast!
+                        val batHeat = (10.5f + (minLoopPath / 18f)) * wattsFactor.coerceIn(0.6f, 6f)
+                        temps[idx] = min(900f, temps[idx] + batHeat)
+                        markRowThermoNext(y)
+                        markRowNeighborhoodDirty(y)
+                        if (temps[idx] >= 120f && rng.nextFloat() < 0.14f) {
+                            emitFizzParticle(x, y, upDx, upDy, 0xFFFB923C.toInt())
+                        }
+                        if (temps[idx] >= 165f) {
+                            batteryToBlast.add(idx)
+                        }
+                    } else if (onLoop && (isMetalConductor(matId) || matId == MaterialType.WIRE.id || isSaltWaterCell(x, y, idx, matId))) {
+                        // Mild Joule warming along the long wire too
+                        temps[idx] = min(2200f, temps[idx] + 6.5f * wattsFactor.coerceAtMost(6f))
+                        markRowThermoNext(y)
+                    }
+                }
+
+                // General Joule heating for conductive powders/metals/salt water when energized
+                if (charge >= 10 && !isShortWire) {
+                    val isPowderCond = matId == MaterialType.IRON_FILINGS.id ||
+                        matId == MaterialType.ALUMINUM_DUST.id ||
+                        matId == MaterialType.TITANIUM_POWDER.id ||
+                        matId == MaterialType.CHARCOAL_DUST.id ||
+                        matId == MaterialType.COAL_DUST.id
+                    if (isPowderCond) {
+                        val jHeat = (if (electricDistPos[idx] >= 0 && electricDistNeg[idx] >= 0) 26f else 11f) * wattsFactor.coerceAtMost(8f)
+                        temps[idx] = min(2900f, temps[idx] + jHeat)
+                        markRowThermoNext(y)
+                        markRowNeighborhoodDirty(y)
+                        if (temps[idx] > 650f && rng.nextFloat() < 0.06f) {
+                            emitFizzParticle(x, y, upDx, upDy, kelvinToRgb(temps[idx] + 273.15f))
+                        }
+                    } else if (matId == MaterialType.LEAD.id && electricDistPos[idx] >= 0 && electricDistNeg[idx] >= 0) {
+                        temps[idx] = min(2400f, temps[idx] + 18f * wattsFactor.coerceAtMost(8f))
+                        markRowThermoNext(y)
+                        markRowNeighborhoodDirty(y)
+                    } else if (isSaltWaterCell(x, y, idx, matId)) {
+                        val sHeat = (if (electricDistPos[idx] >= 0 && electricDistNeg[idx] >= 0) 14f else 4.5f) * wattsFactor.coerceAtMost(6f)
+                        temps[idx] = min(140f, temps[idx] + sHeat)
+                        markRowThermoNext(y)
+                        markRowNeighborhoodDirty(y)
+                        if (rng.nextFloat() < 0.08f) {
+                            emitFizzParticle(x, y, upDx, upDy, 0xFF67E8F9.toInt())
+                        }
+                    }
+                }
 
                 if (charge >= 12 && (matId == MaterialType.WATER.id || matId == MaterialType.HEAVY_BRINE.id) && rng.nextFloat() < 0.015f) {
                     emitFizzParticle(x, y, upDx, upDy, 0xFFBAE6FD.toInt())
@@ -1762,6 +2042,17 @@ class FluidEngine(
                     MaterialType.VACUUM_FAN.id -> stepVacuumFanCell(x, y, powered = charge > 0)
                     MaterialType.CENTRIFUGE.id -> stepCentrifugeCell(x, y, powered = charge > 0)
                 }
+            }
+        }
+
+        if (batteryToBlast.isNotEmpty()) {
+            batteryBlastCount++
+            val blastSet = batteryToBlast.take(4)
+            for (bIdx in blastSet) {
+                val by = bIdx / w
+                val bx = bIdx - by * w
+                triggerShockwave(bx, by, bIdx, radius = 9, force = 4.6f, isFlash = true)
+                emitRadiationSpark(bx, by, 6, 2300f)
             }
         }
     }
@@ -2971,7 +3262,8 @@ class FluidEngine(
             }
             MaterialType.INDESTRUCTIBLE.id, MaterialType.TAP.id,
             MaterialType.MIXER_WALL.id, MaterialType.MIXER_ROTOR.id,
-            MaterialType.BATTERY.id, MaterialType.SWITCH.id, MaterialType.ARC_COIL.id,
+            MaterialType.BATTERY.id, MaterialType.BATTERY_POS.id, MaterialType.BATTERY_NEG.id,
+            MaterialType.SWITCH.id, MaterialType.ARC_COIL.id,
             MaterialType.E_HEATER.id, MaterialType.CRYO_COOLER.id, MaterialType.TURBO_PUMP.id, MaterialType.GRINDER.id,
             MaterialType.CONVEYOR_R.id, MaterialType.CONVEYOR_L.id, MaterialType.VACUUM_FAN.id,
             MaterialType.CENTRIFUGE.id, MaterialType.SOLAR_CELL.id -> {
@@ -4526,6 +4818,7 @@ class FluidEngine(
                 }
             }
         }
+        notifyBlastOnDynamicEntities(cx, cy, radius.toFloat(), force, peakTemp)
     }
 
     private fun triggerExploderBlast(cx: Int, cy: Int, centerIdx: Int) {
@@ -4558,6 +4851,7 @@ class FluidEngine(
 
         if (shockwavesThisTick >= 28) return
         shockwavesThisTick++
+        notifyBlastOnDynamicEntities(cx, cy, radius.toFloat(), force, peakTemp)
 
         val rSq = radius * radius
         val emptyId = MaterialType.EMPTY.id
@@ -6096,16 +6390,18 @@ class FluidEngine(
 
         val black = 0xFF000000.toInt()
         val hasFx = activeFxParticleCount > 0
-        if (isThermal != prevRenderThermal || hasFx || prevRenderHadFx ||
+        val hasEntities = dynamites.isNotEmpty() || creatures.isNotEmpty()
+        if (isThermal != prevRenderThermal || hasFx || prevRenderHadFx || hasEntities || prevRenderHadEntities ||
             downDx != prevRenderDownDx || downDy != prevRenderDownDy
         ) {
             rowRenderDirty.fill(true)
             prevRenderThermal = isThermal
             prevRenderHadFx = hasFx
+            prevRenderHadEntities = hasEntities
             prevRenderDownDx = downDx
             prevRenderDownDy = downDy
         }
-        val canDirtySkip = !isThermal && !hasFx
+        val canDirtySkip = !isThermal && !hasFx && !hasEntities
         for (y in 0 until h) {
             if (canDirtySkip && !rowRenderDirty[y]) continue
             val row = y * w
@@ -6356,6 +6652,14 @@ class FluidEngine(
         if (!isThermal && hasFx) {
             renderFxParticles()
         }
+        if (!isThermal && hasEntities) {
+            for (i in dynamites.indices) {
+                DynamicEntityRenderer.renderDynamite(pixelBuffer, renderWidth, renderHeight, dynamites[i], tickCounter)
+            }
+            for (i in creatures.indices) {
+                DynamicEntityRenderer.renderCreature(pixelBuffer, renderWidth, renderHeight, creatures[i], tickCounter)
+            }
+        }
     }
 
     private fun renderFxParticles() {
@@ -6464,6 +6768,14 @@ class FluidEngine(
                 MaterialType.ARC_COIL.id -> if (electricCharge[nIdx].toInt() > 0) return 0xFF082238.toInt()
                 MaterialType.E_HEATER.id -> if (electricCharge[nIdx].toInt() > 0) return 0xFF280B06.toInt()
                 MaterialType.CRYO_COOLER.id -> if (electricCharge[nIdx].toInt() > 0) return 0xFF051F33.toInt()
+            }
+            // Kelvin blackbody ambient light halo around incandescent metals, wires, and heated powders
+            val nt = temps[nIdx]
+            if (nt > 380f) {
+                val glow = kelvinToRgb(nt + 273.15f)
+                if (glow != 0) {
+                    return lerpColor(0xFF000000.toInt(), glow, if (isDirectAbove) 0.24f else 0.16f)
+                }
             }
         }
         return 0xFF000000.toInt()
@@ -6662,6 +6974,12 @@ class FluidEngine(
             }
             color = lerpColor(color, glowColor, 0.62f)
         }
+        if (temp > 380f) {
+            val kColor = kelvinToRgb(temp + 273.15f)
+            if (kColor != 0) {
+                color = lerpColor(color, kColor, kelvinGlowBlend(temp))
+            }
+        }
         return color
     }
 
@@ -6669,31 +6987,40 @@ class FluidEngine(
         val charge = electricCharge[idx].toInt() and 0xFF
         return when (matId) {
             MaterialType.WIRE.id -> {
-                var base = if (((x + y) and 1) == 0) matBaseColor[matIdInt] else lerpColor(matBaseColor[matIdInt], matAccentColor[matIdInt], 0.35f)
+                var base = if (((x + y) and 1) == 0) matBaseColor[matIdInt] else lerpColor(matBaseColor[matIdInt], matAccentColor[matIdInt], 0.28f)
                 if (charge > 0) {
-                    val pulse = ((x * 3 + y * 5 - tickCounter) and 3) == 0
-                    val glow = (charge / 15f).coerceIn(0.35f, 1f)
-                    base = if (pulse) 0xFF67E8F9.toInt() else lerpColor(base, 0xFFFEF08A.toInt(), glow * 0.72f)
+                    base = lerpColor(base, 0xFF38BDF8.toInt(), 0.22f)
                 }
-                if (temp > 520f) base = lerpColor(base, 0xFFF97316.toInt(), ((temp - 520f) / 560f).coerceIn(0f, 0.7f))
+                if (temp > 380f) {
+                    val kColor = kelvinToRgb(temp + 273.15f)
+                    if (kColor != 0) base = lerpColor(base, kColor, kelvinGlowBlend(temp))
+                }
                 base
             }
             MaterialType.BATTERY.id -> {
                 val rim = (x and 1) == 0 && (y and 1) == 0
-                val led = ((x * 5 + y * 7 + (tickCounter shr 2)) and 7) == 0
-                when {
-                    led -> 0xFF67E8F9.toInt()
-                    rim -> matAccentColor[matIdInt]
-                    else -> matBaseColor[matIdInt]
-                }
+                var base = if (rim) 0xFF34D399.toInt() else 0xFF059669.toInt()
+                if (temp > 70f) base = lerpColor(base, 0xFFEF4444.toInt(), ((temp - 70f) / 100f).coerceIn(0f, 0.75f))
+                base
+            }
+            MaterialType.BATTERY_POS.id -> {
+                val cross = ((x and 3) == 1 || (y and 3) == 1)
+                var base = if (cross) 0xFFFCA5A5.toInt() else 0xFFDC2626.toInt()
+                if (temp > 70f) base = lerpColor(base, 0xFFFEF08A.toInt(), ((temp - 70f) / 100f).coerceIn(0f, 0.8f))
+                base
+            }
+            MaterialType.BATTERY_NEG.id -> {
+                val bar = (y and 3) == 1
+                var base = if (bar) 0xFFBFDBFE.toInt() else 0xFF2563EB.toInt()
+                if (temp > 70f) base = lerpColor(base, 0xFFFB923C.toInt(), ((temp - 70f) / 100f).coerceIn(0f, 0.8f))
+                base
             }
             MaterialType.SWITCH.id -> {
                 val isOn = life[idx].toInt() != 0
                 val core = ((x and 1) == 0 && (y and 1) == 0)
                 when {
-                    isOn && charge > 0 && core -> 0xFF67E8F9.toInt()
-                    isOn && core -> 0xFF22C55E.toInt()
-                    isOn -> lerpColor(matBaseColor[matIdInt], 0xFF22C55E.toInt(), 0.48f)
+                    isOn && core -> 0xFF34D399.toInt()
+                    isOn -> lerpColor(matBaseColor[matIdInt], 0xFF10B981.toInt(), 0.42f)
                     core -> 0xFFEF4444.toInt()
                     else -> lerpColor(matBaseColor[matIdInt], 0xFF7F1D1D.toInt(), 0.42f)
                 }
@@ -6717,9 +7044,7 @@ class FluidEngine(
             }
             MaterialType.ARC_COIL.id -> {
                 val winding = (y and 1) == 0
-                val corona = charge > 0 && ((x * 7 + y * 11 + tickCounter) and 3) == 0
                 when {
-                    corona -> 0xFFFFFFFF.toInt()
                     charge > 0 && winding -> 0xFF67E8F9.toInt()
                     winding -> matAccentColor[matIdInt]
                     else -> matBaseColor[matIdInt]
@@ -6727,83 +7052,60 @@ class FluidEngine(
             }
             MaterialType.E_HEATER.id -> {
                 val coil = ((x + y) and 1) == 0
-                val heatGlow = ((temp - 120f) / 1100f).coerceIn(0f, 1f)
                 var base = if (coil) matBaseColor[matIdInt] else lerpColor(matBaseColor[matIdInt], 0xFF1E293B.toInt(), 0.4f)
-                if (charge > 0) base = lerpColor(base, 0xFFFB7185.toInt(), 0.55f)
-                if (heatGlow > 0.05f) base = lerpColor(base, if (heatGlow > 0.72f) 0xFFFEF08A.toInt() else 0xFFF97316.toInt(), heatGlow * 0.85f)
+                if (charge > 0) base = lerpColor(base, 0xFFFB7185.toInt(), 0.48f)
+                if (temp > 380f) {
+                    val kColor = kelvinToRgb(temp + 273.15f)
+                    if (kColor != 0) base = lerpColor(base, kColor, kelvinGlowBlend(temp))
+                }
                 base
             }
             MaterialType.CRYO_COOLER.id -> {
                 val fin = (x and 1) == 0
                 var base = if (fin) matAccentColor[matIdInt] else matBaseColor[matIdInt]
-                if (charge > 0) {
-                    val frost = ((x * 3 + y * 7 + (tickCounter shr 2)) and 3) == 0
-                    base = lerpColor(base, if (frost) 0xFFFFFFFF.toInt() else 0xFF38BDF8.toInt(), if (frost) 0.72f else 0.45f)
-                }
+                if (charge > 0) base = lerpColor(base, 0xFF38BDF8.toInt(), 0.38f)
                 base
             }
             MaterialType.TURBO_PUMP.id -> {
-                val scroll = (y - (tickCounter shr (if (charge > 0) 0 else 1))) and 3
-                val chevron = (scroll == 0) || (scroll == 1 && (x and 1) == 0)
-                when {
-                    chevron && charge > 0 -> 0xFFE0F2FE.toInt()
-                    chevron -> matAccentColor[matIdInt]
-                    else -> matBaseColor[matIdInt]
-                }
+                val chevron = (y and 3) == 0 || ((y and 3) == 1 && (x and 1) == 0)
+                if (chevron) matAccentColor[matIdInt] else matBaseColor[matIdInt]
             }
             MaterialType.GRINDER.id -> {
-                val tooth = ((x + y + (tickCounter shr (if (charge > 0) 0 else 1))) and 3)
+                val tooth = (x + y) and 3
                 when {
-                    tooth == 0 && charge > 0 -> 0xFFFACC15.toInt()
                     tooth == 0 -> matAccentColor[matIdInt]
                     tooth == 2 -> lerpColor(matBaseColor[matIdInt], 0xFF0F172A.toInt(), 0.48f)
                     else -> matBaseColor[matIdInt]
                 }
             }
             MaterialType.CONVEYOR_R.id -> {
-                val phase = (x - (tickCounter shr (if (charge > 0) 0 else 1))) and 3
-                val chevron = (phase == 0 && (y and 1) == 0) || (phase == 1 && (y and 1) == 1)
+                val chevron = ((x and 3) == 0 && (y and 1) == 0) || ((x and 3) == 1 && (y and 1) == 1)
                 when {
-                    chevron && charge > 0 -> 0xFF67E8F9.toInt()
                     chevron -> matAccentColor[matIdInt]
                     (y and 3) == 0 -> lerpColor(matBaseColor[matIdInt], 0xFF0F172A.toInt(), 0.42f)
                     else -> matBaseColor[matIdInt]
                 }
             }
             MaterialType.CONVEYOR_L.id -> {
-                val phase = (x + (tickCounter shr (if (charge > 0) 0 else 1))) and 3
-                val chevron = (phase == 0 && (y and 1) == 0) || (phase == 1 && (y and 1) == 1)
+                val chevron = ((x and 3) == 3 && (y and 1) == 0) || ((x and 3) == 2 && (y and 1) == 1)
                 when {
-                    chevron && charge > 0 -> 0xFFFDE047.toInt()
                     chevron -> matAccentColor[matIdInt]
                     (y and 3) == 0 -> lerpColor(matBaseColor[matIdInt], 0xFF0F172A.toInt(), 0.42f)
                     else -> matBaseColor[matIdInt]
                 }
             }
             MaterialType.VACUUM_FAN.id -> {
-                val scroll = (y + (tickCounter shr (if (charge > 0) 0 else 1))) and 3
-                val blade = (scroll == 0) || (scroll == 1 && (x and 1) == 0)
-                when {
-                    blade && charge > 0 -> 0xFF67E8F9.toInt()
-                    blade -> matAccentColor[matIdInt]
-                    else -> matBaseColor[matIdInt]
-                }
+                val blade = (y and 3) == 0 || ((y and 3) == 3 && (x and 1) == 0)
+                if (blade) matAccentColor[matIdInt] else matBaseColor[matIdInt]
             }
             MaterialType.CENTRIFUGE.id -> {
-                val swirl = ((x * 5 - y * 3 + tickCounter * (if (charge > 0) 2 else 1)) and 3)
-                when {
-                    swirl == 0 && charge > 0 -> 0xFFE9D5FF.toInt()
-                    swirl == 0 -> matAccentColor[matIdInt]
-                    swirl == 2 -> lerpColor(matBaseColor[matIdInt], 0xFF1E1B4B.toInt(), 0.50f)
-                    else -> matBaseColor[matIdInt]
-                }
+                val ring = ((x * 5 - y * 3) and 3) == 0
+                if (ring) matAccentColor[matIdInt] else matBaseColor[matIdInt]
             }
             MaterialType.SOLAR_CELL.id -> {
                 val lit = life[idx].toInt() != 0
                 val gridLine = (x and 3) == 0 || (y and 3) == 0
-                val glint = lit && ((x + y + (tickCounter shr 2)) and 7) == 0
                 when {
-                    glint -> 0xFFFEF08A.toInt()
                     gridLine -> if (lit) 0xFF38BDF8.toInt() else 0xFF475569.toInt()
                     lit -> 0xFF1D4ED8.toInt()
                     else -> 0xFF0F172A.toInt()
@@ -6898,6 +7200,10 @@ class FluidEngine(
                 val glint = ((x * 13 + y * 29 + (tickCounter shr 2)) and 7) == 0
                 var base = if (glint) 0xFFFFFFFF.toInt() else if (((x * 5 + y * 11) and 3) == 0) matAccentColor[matIdInt] else matBaseColor[matIdInt]
                 if (burning[idx]) base = lerpColor(base, burningPowderEmberColor(matId), 0.56f)
+                if (temp > 380f) {
+                    val kCol = kelvinToRgb(temp + 273.15f)
+                    if (kCol != 0) base = lerpColor(base, kCol, kelvinGlowBlend(temp))
+                }
                 return base
             }
             MaterialType.SOLID_ALUMINUM.id, MaterialType.SOLID_TITANIUM.id, MaterialType.SOLID_GALLIUM.id -> {
@@ -6908,7 +7214,10 @@ class FluidEngine(
                     brushed -> matAccentColor[matIdInt]
                     else -> matBaseColor[matIdInt]
                 }
-                if (temp > 320f) base = lerpColor(base, 0xFFF97316.toInt(), ((temp - 320f) / 480f).coerceIn(0f, 0.75f))
+                if (temp > 380f) {
+                    val kCol = kelvinToRgb(temp + 273.15f)
+                    if (kCol != 0) base = lerpColor(base, kCol, kelvinGlowBlend(temp))
+                }
                 return base
             }
             MaterialType.SOLID_GOLD.id -> {
@@ -6919,7 +7228,10 @@ class FluidEngine(
                     brushed -> matAccentColor[matIdInt]
                     else -> matBaseColor[matIdInt]
                 }
-                if (temp > 480f) base = lerpColor(base, 0xFFFB923C.toInt(), ((temp - 480f) / 580f).coerceIn(0f, 0.65f))
+                if (temp > 380f) {
+                    val kCol = kelvinToRgb(temp + 273.15f)
+                    if (kCol != 0) base = lerpColor(base, kCol, kelvinGlowBlend(temp))
+                }
                 return base
             }
             MaterialType.SOLID_SODIUM.id, MaterialType.SOLID_POTASSIUM.id -> {
@@ -7047,7 +7359,10 @@ class FluidEngine(
             MaterialType.COPPER_WALL.id -> {
                 val pipeSheen = (y and 3) == 1
                 var base = if (pipeSheen) matAccentColor[matIdInt] else matBaseColor[matIdInt]
-                if (temp > 380f) base = lerpColor(base, 0xFFFACC15.toInt(), ((temp - 380f) / 700f).coerceIn(0f, 0.85f))
+                if (temp > 380f) {
+                    val kCol = kelvinToRgb(temp + 273.15f)
+                    if (kCol != 0) base = lerpColor(base, kCol, kelvinGlowBlend(temp))
+                }
                 return base
             }
             MaterialType.OBSIDIAN.id -> {
@@ -7059,8 +7374,9 @@ class FluidEngine(
             else -> {
                 val shimmer = ((x * 5 + y * 11) and 3) == 0
                 var base = if (shimmer) matAccentColor[matIdInt] else matBaseColor[matIdInt]
-                if ((matId == MaterialType.STEEL.id || matId == MaterialType.BASALT.id || matId == MaterialType.LEAD.id) && temp > 420f) {
-                    base = lerpColor(base, 0xFFF97316.toInt(), ((temp - 420f) / 850f).coerceIn(0f, 0.85f))
+                if ((matId == MaterialType.STEEL.id || matId == MaterialType.BASALT.id || matId == MaterialType.LEAD.id) && temp > 380f) {
+                    val kCol = kelvinToRgb(temp + 273.15f)
+                    if (kCol != 0) base = lerpColor(base, kCol, kelvinGlowBlend(temp))
                 }
                 if (burning[idx]) {
                     base = when (matId) {
@@ -7167,6 +7483,587 @@ class FluidEngine(
         val rb = ((((c1 and 0x00FF00FF) * inv) + ((c2 and 0x00FF00FF) * alpha)) ushr 8) and 0x00FF00FF
         val g = ((((c1 and 0x0000FF00) * inv) + ((c2 and 0x0000FF00) * alpha)) ushr 8) and 0x0000FF00
         return (0xFF shl 24) or rb or g
+    }
+
+    /**
+     * Stamps a clean, native polarized battery pack with distinct red (+) and blue (-) terminals
+     * honoring BlockConfigRegistry.batteryPolarityNormal.
+     */
+    fun paintBatteryPack(centerX: Int, centerY: Int): Int {
+        ensureMaterialCache()
+        val normal = BlockConfigRegistry.batteryPolarityNormal
+        val leftPole = if (normal) MaterialType.BATTERY_POS.id else MaterialType.BATTERY_NEG.id
+        val rightPole = if (normal) MaterialType.BATTERY_NEG.id else MaterialType.BATTERY_POS.id
+        var painted = 0
+        for (dy in -1..2) {
+            val y = centerY + dy
+            if (y !in 0 until height) continue
+            markRowNeighborhoodDirty(y)
+            for (dx in -3..3) {
+                val x = centerX + dx
+                if (x !in 0 until width) continue
+                val idx = y * width + x
+                val id = when {
+                    dy == -1 && dx in -2..-1 -> leftPole
+                    dy == -1 && dx in 1..2 -> rightPole
+                    dx in -3..3 && dy in 0..2 -> when {
+                        dx <= -2 -> leftPole
+                        dx >= 2 -> rightPole
+                        else -> MaterialType.BATTERY.id
+                    }
+                    else -> continue
+                }
+                types[idx] = id
+                temps[idx] = ambientTempC
+                life[idx] = 1
+                burning[idx] = false
+                fuelRemainder[idx] = 0f
+                vx[idx] = 0f
+                vy[idx] = 0f
+                painted++
+            }
+        }
+        electricGridActive = true
+        return painted
+    }
+
+    fun spawnDynamite(
+        x: Float,
+        y: Float,
+        spec: DynamiteSpec = DynamicEntityRegistry.activeSpec(),
+        hold: Boolean = false
+    ): DynamiteEntity {
+        val entity = DynamiteEntity(
+            uid = nextEntityUid++,
+            x = x.coerceIn(2f, (width - 3).toFloat()),
+            y = y.coerceIn(2f, (height - 3).toFloat()),
+            spec = spec,
+            held = hold
+        )
+        if (dynamites.size >= 40) dynamites.removeAt(0)
+        dynamites.add(entity)
+        hasAnyRenderDirtyRow = true
+        return entity
+    }
+
+    fun spawnCreature(kind: CreatureKind, x: Float, y: Float): CreatureEntity {
+        val entity = CreatureEntity(
+            uid = nextEntityUid++,
+            kind = kind,
+            x = x.coerceIn(4f, (width - 5).toFloat()),
+            y = y.coerceIn(4f, (height - 5).toFloat()),
+            facing = if (rng.nextBoolean()) 1 else -1
+        )
+        if (creatures.size >= 36) {
+            val deadIdx = creatures.indexOfFirst { !it.alive }
+            creatures.removeAt(if (deadIdx >= 0) deadIdx else 0)
+        }
+        creatures.add(entity)
+        hasAnyRenderDirtyRow = true
+        return entity
+    }
+
+    fun findDynamiteAt(gx: Float, gy: Float, maxRadius: Float = 5.5f): DynamiteEntity? {
+        val rSq = maxRadius * maxRadius
+        var best: DynamiteEntity? = null
+        var bestDist = rSq
+        for (i in dynamites.indices) {
+            val d = dynamites[i]
+            if (d.detonated) continue
+            val dx = d.x - gx
+            val dy = d.y - gy
+            val distSq = dx * dx + dy * dy
+            if (distSq <= bestDist) {
+                bestDist = distSq
+                best = d
+            }
+        }
+        return best
+    }
+
+    fun grabDynamiteAt(gx: Float, gy: Float, maxRadius: Float = 6.0f): Int? {
+        val d = findDynamiteAt(gx, gy, maxRadius) ?: return null
+        d.held = true
+        d.vx = 0f
+        d.vy = 0f
+        d.angularVel = 0f
+        d.peakFallSpeed = 0f
+        hasAnyRenderDirtyRow = true
+        return d.uid
+    }
+
+    fun moveHeldDynamite(uid: Int, gx: Float, gy: Float) {
+        val d = dynamites.firstOrNull { it.uid == uid && !it.detonated } ?: return
+        val nx = gx.coerceIn(2f, (width - 3).toFloat())
+        val ny = gy.coerceIn(2f, (height - 3).toFloat())
+        val dvx = (nx - d.x) * 0.45f
+        d.angle = (dvx * 0.14f).coerceIn(-0.45f, 0.45f)
+        d.x = nx
+        d.y = ny
+        d.vx = 0f
+        d.vy = 0f
+        hasAnyRenderDirtyRow = true
+    }
+
+    fun releaseHeldDynamite(uid: Int, throwVx: Float, throwVy: Float) {
+        val d = dynamites.firstOrNull { it.uid == uid && !it.detonated } ?: return
+        d.held = false
+        d.vx = throwVx.coerceIn(-4.8f, 4.8f)
+        d.vy = throwVy.coerceIn(-4.8f, 4.8f)
+        d.angularVel = (d.vx * 0.16f).coerceIn(-0.35f, 0.35f)
+        d.peakFallSpeed = 0f
+        hasAnyRenderDirtyRow = true
+    }
+
+    fun lightDynamiteAt(gx: Float, gy: Float, maxRadius: Float = 6.0f): Boolean {
+        val d = findDynamiteAt(gx, gy, maxRadius) ?: return false
+        d.lit = true
+        if (d.fuseRemaining <= 0f) d.fuseRemaining = d.spec.fuseSeconds
+        hasAnyRenderDirtyRow = true
+        return true
+    }
+
+    fun lightDynamiteById(uid: Int): Boolean {
+        val d = dynamites.firstOrNull { it.uid == uid && !it.detonated } ?: return false
+        d.lit = true
+        if (d.fuseRemaining <= 0f) d.fuseRemaining = d.spec.fuseSeconds
+        hasAnyRenderDirtyRow = true
+        return true
+    }
+
+    fun detonateDynamite(d: DynamiteEntity) {
+        if (d.detonated) return
+        d.detonated = true
+        val cx = d.x.roundToInt().coerceIn(1, width - 2)
+        val cy = d.y.roundToInt().coerceIn(1, height - 2)
+        val cIdx = cy * width + cx
+        val power = d.spec.power.coerceIn(2, 10)
+        val radius = (4 + power).coerceAtMost(16)
+        val force = 2.0f + power * 0.45f
+        val peakTemp = 1750f + power * 135f
+        triggerShockwave(cx, cy, cIdx, radius, force, isFlash = power >= 7)
+        emitRadiationSpark(cx, cy, 6, peakTemp)
+
+        // Scatter custom dynamite payload powders/items radially!
+        val payloads = d.spec.payloadIds
+        if (payloads.isNotEmpty()) {
+            val count = (14 + power * 3).coerceAtMost(42)
+            for (k in 0 until count) {
+                val pid = payloads[k % payloads.size]
+                val ang = (k.toFloat() / count.toFloat()) * (Math.PI.toFloat() * 2f) + (rng.nextFloat() - 0.5f) * 0.35f
+                val dist = 1.2f + rng.nextFloat() * 3.8f
+                val px = (cx + kotlin.math.cos(ang) * dist).roundToInt().coerceIn(1, width - 2)
+                val py = (cy + kotlin.math.sin(ang) * dist).roundToInt().coerceIn(1, height - 2)
+                val pIdx = py * width + px
+                val cur = types[pIdx]
+                if (cur == MaterialType.EMPTY.id || matPhaseOrd[cur.toInt() and 0xFF] == PhaseState.GAS.ordinal) {
+                    val pInt = pid.toInt() and 0xFF
+                    types[pIdx] = pid
+                    temps[pIdx] = max(matDefaultTemp[pInt], if (matHasFlash[pInt]) 420f else 180f)
+                    life[pIdx] = if (pid == MaterialType.WATER.id) 100 else rng.nextInt(24, 52).toByte()
+                    burning[pIdx] = matHasFlash[pInt]
+                    fuelRemainder[pIdx] = if (matHasFlash[pInt]) 100f else 0f
+                    vx[pIdx] = kotlin.math.cos(ang) * (1.8f + rng.nextFloat() * 1.9f)
+                    vy[pIdx] = kotlin.math.sin(ang) * (1.8f + rng.nextFloat() * 1.9f) - 0.8f
+                    markRowNeighborhoodDirty(py)
+                    markRowThermoNext(py)
+                }
+            }
+        }
+        hasAnyRenderDirtyRow = true
+    }
+
+    private fun isAcidMaterial(id: Byte): Boolean =
+        id == MaterialType.HYDROCHLORIC_ACID.id ||
+            id == MaterialType.SULFURIC_ACID.id ||
+            id == MaterialType.NITRIC_ACID.id ||
+            id == MaterialType.CITRIC_ACID.id
+
+    private fun isSolidCollisionAt(gx: Int, gy: Int): Boolean {
+        if (gx !in 0 until width || gy !in 0 until height) return true
+        val id = types[gy * width + gx]
+        if (id == MaterialType.EMPTY.id) return false
+        val ph = matPhaseOrd[id.toInt() and 0xFF]
+        return ph == PhaseState.SOLID.ordinal || ph == PhaseState.POWDER.ordinal
+    }
+
+    private fun notifyBlastOnDynamicEntities(cx: Int, cy: Int, radius: Float, force: Float, peakTemp: Float) {
+        val blastRange = (radius + 6f)
+        val rangeSq = blastRange * blastRange
+        for (i in dynamites.indices) {
+            val d = dynamites[i]
+            if (d.detonated) continue
+            val dx = d.x - cx
+            val dy = d.y - cy
+            val dSq = dx * dx + dy * dy
+            if (dSq <= rangeSq && dSq > 0.01f) {
+                val dist = kotlin.math.sqrt(dSq)
+                val falloff = (1f - dist / blastRange).coerceIn(0.15f, 1f)
+                if (!d.held) {
+                    d.vx = (d.vx + (dx / dist) * force * falloff * 0.65f).coerceIn(-4.5f, 4.5f)
+                    d.vy = (d.vy + (dy / dist) * force * falloff * 0.65f - 0.7f * falloff).coerceIn(-4.5f, 4.5f)
+                }
+                if (dist <= radius * 0.8f) {
+                    d.lit = true
+                    d.fuseRemaining = min(d.fuseRemaining, 0.25f)
+                } else {
+                    d.lit = true
+                }
+            }
+        }
+        val reactRange = radius + 12f
+        val reactSq = reactRange * reactRange
+        for (i in creatures.indices) {
+            val c = creatures[i]
+            if (!c.alive) continue
+            val dx = c.x - cx
+            val dy = c.y - cy
+            val dSq = dx * dx + dy * dy
+            if (dSq <= reactSq) {
+                val dist = kotlin.math.sqrt(dSq).coerceAtLeast(0.8f)
+                val falloff = (1f - dist / reactRange).coerceIn(0.15f, 1f)
+                val dirX = if (abs(dx) < 0.2f) (if (rng.nextBoolean()) 1f else -1f) else (dx / dist)
+                c.vx = (c.vx + dirX * force * falloff * 0.75f).coerceIn(-3.8f, 3.8f)
+                c.vy = (c.vy - (1.4f + force * 0.35f) * falloff).coerceIn(-3.8f, 3.8f)
+                c.facing = if (dirX >= 0f) 1 else -1
+                c.state = CreatureState.RECOIL
+                c.stateTimer = 0.85f
+                c.jawOpen = 1f
+                c.damageFlash = 0.25f
+                if (dist <= radius + 2.5f) {
+                    val dmg = (18f + peakTemp / 120f) * falloff
+                    c.hp -= dmg
+                    if (peakTemp > 900f && falloff > 0.35f) {
+                        c.burnTimer = max(c.burnTimer, 2.5f)
+                    }
+                    if (c.hp <= 0f) {
+                        c.hp = 0f
+                        c.alive = false
+                        c.state = CreatureState.DEAD
+                        emitRadiationSpark(c.x.roundToInt(), c.y.roundToInt(), 0, 1400f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stepDynamicEntities() {
+        val dt = 1f / 26f
+        // Update Dynamites
+        var di = dynamites.size - 1
+        while (di >= 0) {
+            val d = dynamites[di]
+            if (d.detonated) {
+                dynamites.removeAt(di)
+                di--
+                continue
+            }
+            stepDynamite(d, dt)
+            if (d.detonated) {
+                dynamites.removeAt(di)
+            }
+            di--
+        }
+        // Update Creatures (T-Rex & Chickens)
+        var ci = creatures.size - 1
+        while (ci >= 0) {
+            val c = creatures[ci]
+            stepCreature(c, dt)
+            if (!c.alive && c.removeAfterDeathTimer <= 0f) {
+                creatures.removeAt(ci)
+            }
+            ci--
+        }
+    }
+
+    private fun stepDynamite(d: DynamiteEntity, dt: Float) {
+        d.age += dt
+        val gx = d.x.roundToInt().coerceIn(0, width - 1)
+        val gy = d.y.roundToInt().coerceIn(0, height - 1)
+
+        // Check nearby fire / spark / lava / high temp / electric charge to auto-light fuse
+        if (!d.lit) {
+            var shouldLight = false
+            for (oy in -2..2) {
+                val ny = gy + oy
+                if (ny !in 0 until height) continue
+                for (ox in -2..2) {
+                    val nx = gx + ox
+                    if (nx !in 0 until width) continue
+                    val idx = ny * width + nx
+                    val id = types[idx]
+                    if (id == MaterialType.FIRE.id || id == MaterialType.BLUE_FLAME.id ||
+                        id == MaterialType.CHEMICAL_FLAME.id || id == MaterialType.SPARK.id ||
+                        id == MaterialType.LAVA.id || id == MaterialType.MOLTEN_METAL.id ||
+                        burning[idx] || temps[idx] >= 240f || (electricCharge[idx].toInt() and 0xFF) >= 10
+                    ) {
+                        shouldLight = true
+                        break
+                    }
+                }
+                if (shouldLight) break
+            }
+            if (shouldLight) d.lit = true
+        }
+
+        if (d.lit) {
+            d.fuseRemaining -= dt
+            if (rng.nextFloat() < 0.35f) {
+                val sx = (gx + rng.nextInt(-1, 2)).coerceIn(0, width - 1)
+                val sy = (gy - 2).coerceIn(0, height - 1)
+                emitFizzParticle(sx, sy, 0, -1, 0xFFFACC15.toInt())
+            }
+            if (d.fuseRemaining <= 0f) {
+                detonateDynamite(d)
+                return
+            }
+        }
+
+        if (d.held) return
+
+        // Physics & drop-to-explode
+        val g = gravityScale.coerceIn(0.1f, 2.5f)
+        d.vx = (d.vx + gravityX * 0.08f * g) * 0.985f
+        d.vy = (d.vy + gravityY * 0.19f * g).coerceIn(-4.8f, 4.8f)
+        if (d.vy > d.peakFallSpeed) d.peakFallSpeed = d.vy
+
+        val nextX = d.x + d.vx
+        val nextY = d.y + d.vy
+        val testX = nextX.roundToInt().coerceIn(0, width - 1)
+        val testY = nextY.roundToInt().coerceIn(0, height - 1)
+
+        if (nextX < 2f || nextX > width - 3f || isSolidCollisionAt(testX, gy)) {
+            val impact = abs(d.vx)
+            if (d.detonateOnDrop && impact >= 3.2f) {
+                detonateDynamite(d)
+                return
+            }
+            d.vx = -d.vx * 0.35f
+            d.angularVel *= -0.5f
+        } else {
+            d.x = nextX
+        }
+
+        if (nextY < 2f || nextY > height - 3f || isSolidCollisionAt(d.x.roundToInt().coerceIn(0, width - 1), testY)) {
+            val dropSpeed = max(abs(d.vy), d.peakFallSpeed)
+            if (d.detonateOnDrop && dropSpeed >= 1.55f) {
+                detonateDynamite(d)
+                return
+            }
+            d.vy = -d.vy * 0.25f
+            d.vx *= 0.72f
+            d.angularVel *= 0.5f
+            d.peakFallSpeed = 0f
+            if (abs(d.vy) < 0.2f) d.vy = 0f
+        } else {
+            d.y = nextY
+        }
+        d.angle += d.angularVel
+        d.angularVel *= 0.95f
+    }
+
+    private fun stepCreature(c: CreatureEntity, dt: Float) {
+        if (!c.alive) {
+            c.removeAfterDeathTimer -= dt
+            c.vy = (c.vy + 0.18f).coerceAtMost(3.2f)
+            val ny = c.y + c.vy
+            val footOffset = if (c.kind == CreatureKind.T_REX) 4f else 2f
+            if (ny + footOffset >= height - 2f || isSolidCollisionAt(c.x.roundToInt().coerceIn(0, width - 1), (ny + footOffset).roundToInt().coerceIn(0, height - 1))) {
+                c.vy = 0f
+                c.vx *= 0.75f
+            } else {
+                c.y = ny
+            }
+            return
+        }
+
+        c.damageFlash = (c.damageFlash - dt).coerceAtLeast(0f)
+        c.attackCooldown = (c.attackCooldown - dt).coerceAtLeast(0f)
+        c.stateTimer = (c.stateTimer - dt).coerceAtLeast(0f)
+        c.eyeBlinkTimer -= dt
+        if (c.eyeBlinkTimer <= -0.1f) {
+            c.eyeBlinkTimer = 2.0f + rng.nextFloat() * 2.8f
+        }
+        c.tailPhase += dt * (if (c.state == CreatureState.CHASE || c.state == CreatureState.ATTACK) 7.5f else 3.2f)
+        c.jawOpen = (c.jawOpen - dt * 2.2f).coerceAtLeast(0f)
+        if (c.kind == CreatureKind.CHICKEN) {
+            c.wingPhase += dt * (if (c.state == CreatureState.FLEE || !c.onGround) 18f else 4.5f)
+            c.peckTimer = (c.peckTimer - dt).coerceAtLeast(0f)
+        }
+
+        // Environmental hazards: acid drops & fire / high heat
+        val halfW = if (c.kind == CreatureKind.T_REX) 4 else 2
+        val halfH = if (c.kind == CreatureKind.T_REX) 4 else 2
+        val gx = c.x.roundToInt().coerceIn(0, width - 1)
+        val gy = c.y.roundToInt().coerceIn(0, height - 1)
+        var touchingAcid = false
+        var touchingFire = false
+        var maxLocalTemp = ambientTempC
+        for (oy in -halfH..halfH) {
+            val ny = gy + oy
+            if (ny !in 0 until height) continue
+            for (ox in -halfW..halfW) {
+                val nx = gx + ox
+                if (nx !in 0 until width) continue
+                val idx = ny * width + nx
+                val id = types[idx]
+                if (isAcidMaterial(id)) touchingAcid = true
+                if (id == MaterialType.FIRE.id || id == MaterialType.BLUE_FLAME.id ||
+                    id == MaterialType.CHEMICAL_FLAME.id || id == MaterialType.LAVA.id ||
+                    id == MaterialType.MOLTEN_METAL.id || id == MaterialType.SPARK.id || burning[idx]
+                ) {
+                    touchingFire = true
+                }
+                if (temps[idx] > maxLocalTemp) maxLocalTemp = temps[idx]
+            }
+        }
+        if (touchingAcid) {
+            c.acidTimer = 0.7f
+            c.hp -= (if (c.kind == CreatureKind.T_REX) 34f else 46f) * dt
+            c.damageFlash = 0.1f
+            if (rng.nextFloat() < 0.35f) emitFizzParticle(gx, gy, 0, -1, 0xFFBEF264.toInt())
+        } else {
+            c.acidTimer = (c.acidTimer - dt).coerceAtLeast(0f)
+        }
+        if (touchingFire || maxLocalTemp >= 180f) {
+            c.burnTimer = max(c.burnTimer, 2.2f)
+            c.state = CreatureState.BURNING
+        }
+        if (c.burnTimer > 0f) {
+            c.burnTimer = (c.burnTimer - dt).coerceAtLeast(0f)
+            c.hp -= (if (c.kind == CreatureKind.T_REX) 22f else 28f) * dt
+            if (rng.nextFloat() < 0.30f) emitFizzParticle(gx, (gy - halfH).coerceAtLeast(0), 0, -1, 0xFFF97316.toInt())
+        }
+        if (c.hp <= 0f) {
+            c.hp = 0f
+            c.alive = false
+            c.state = CreatureState.DEAD
+            emitRadiationSpark(gx, gy, if (touchingAcid) 5 else 0, 950f)
+            return
+        }
+
+        // Autonomous AI state machine
+        if (c.state == CreatureState.RECOIL && c.stateTimer > 0f) {
+            // Let recoil momentum play out before resuming AI
+        } else if (c.kind == CreatureKind.T_REX) {
+            // Find nearest live chicken
+            var nearestChicken: CreatureEntity? = null
+            var bestDistSq = 95f * 95f
+            for (other in creatures) {
+                if (!other.alive || other.kind != CreatureKind.CHICKEN) continue
+                val dx = other.x - c.x
+                val dy = other.y - c.y
+                val dSq = dx * dx + dy * dy
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq
+                    nearestChicken = other
+                }
+            }
+            if (nearestChicken != null) {
+                val dx = nearestChicken.x - c.x
+                val dist = kotlin.math.sqrt(bestDistSq)
+                c.facing = if (dx >= 0f) 1 else -1
+                if (dist <= 7.5f) {
+                    c.state = CreatureState.ATTACK
+                    c.jawOpen = 1f
+                    if (c.attackCooldown <= 0f) {
+                        c.attackCooldown = 0.55f
+                        nearestChicken.hp = 0f
+                        nearestChicken.alive = false
+                        nearestChicken.state = CreatureState.DEAD
+                        nearestChicken.removeAfterDeathTimer = 0.25f
+                        c.killCount++
+                        c.hp = min(c.maxHp, c.hp + 20f)
+                        emitRadiationSpark(nearestChicken.x.roundToInt(), nearestChicken.y.roundToInt(), 6, 1100f)
+                    }
+                    c.vx *= 0.6f
+                } else {
+                    c.state = CreatureState.CHASE
+                    c.vx = (c.vx * 0.72f + c.facing * 0.34f).coerceIn(-1.45f, 1.45f)
+                    if (abs(c.y - nearestChicken.y) > 5f && c.onGround && rng.nextFloat() < 0.04f) {
+                        c.vy = -1.75f
+                    }
+                }
+            } else {
+                if (c.burnTimer <= 0f) c.state = CreatureState.PATROL
+                if (c.stateTimer <= 0f) {
+                    c.facing = if (rng.nextFloat() < 0.5f) 1 else -1
+                    c.stateTimer = 2.0f + rng.nextFloat() * 3.0f
+                }
+                c.vx = (c.vx * 0.80f + c.facing * 0.14f).coerceIn(-0.72f, 0.72f)
+            }
+        } else {
+            // Chicken AI: flee from nearby T-Rex predators, otherwise wander & peck
+            var threat: CreatureEntity? = null
+            var bestThreatSq = 48f * 48f
+            for (other in creatures) {
+                if (!other.alive || other.kind != CreatureKind.T_REX) continue
+                val dx = other.x - c.x
+                val dy = other.y - c.y
+                val dSq = dx * dx + dy * dy
+                if (dSq < bestThreatSq) {
+                    bestThreatSq = dSq
+                    threat = other
+                }
+            }
+            if (threat != null) {
+                c.state = CreatureState.FLEE
+                c.facing = if (c.x >= threat.x) 1 else -1
+                c.vx = (c.vx * 0.68f + c.facing * 0.42f).coerceIn(-1.65f, 1.65f)
+                if (c.onGround && rng.nextFloat() < 0.08f) {
+                    c.vy = -1.55f
+                }
+            } else {
+                if (c.burnTimer <= 0f) c.state = CreatureState.PATROL
+                if (c.stateTimer <= 0f) {
+                    if (rng.nextFloat() < 0.35f) c.peckTimer = 0.45f
+                    c.facing = if (rng.nextBoolean()) 1 else -1
+                    c.stateTimer = 1.4f + rng.nextFloat() * 2.2f
+                }
+                val speed = if (c.peckTimer > 0f) 0.04f else 0.14f
+                c.vx = (c.vx * 0.82f + c.facing * speed).coerceIn(-0.55f, 0.55f)
+            }
+        }
+
+        // Gravity & terrain stepping
+        val g = gravityScale.coerceIn(0.15f, 2.5f)
+        c.vy = (c.vy + gravityY * 0.16f * g).coerceIn(-3.8f, 3.8f)
+        val footOffset = if (c.kind == CreatureKind.T_REX) 4 else 2
+
+        val nextX = c.x + c.vx
+        if (nextX < 4f || nextX > width - 5f) {
+            c.facing = -c.facing
+            c.vx = c.facing * 0.2f
+        } else {
+            val wallX = nextX.roundToInt().coerceIn(0, width - 1)
+            val kneeY = (c.y + footOffset - 1).roundToInt().coerceIn(0, height - 1)
+            val hipY = (c.y + footOffset - 3).roundToInt().coerceIn(0, height - 1)
+            if (isSolidCollisionAt(wallX, kneeY)) {
+                if (!isSolidCollisionAt(wallX, hipY)) {
+                    c.x = nextX
+                    c.y -= 1.2f
+                } else {
+                    c.facing = -c.facing
+                    c.vx = -c.vx * 0.3f
+                    if (c.onGround && rng.nextFloat() < 0.15f) c.vy = -1.6f
+                }
+            } else {
+                c.x = nextX
+            }
+        }
+
+        val nextY = c.y + c.vy
+        val fx = c.x.roundToInt().coerceIn(0, width - 1)
+        val fy = (nextY + footOffset).roundToInt().coerceIn(0, height - 1)
+        if (nextY + footOffset >= height - 2f || isSolidCollisionAt(fx, fy)) {
+            c.onGround = true
+            c.vy = 0f
+        } else {
+            c.onGround = false
+            c.y = nextY.coerceIn(4f, (height - 4).toFloat())
+        }
+
+        c.walkPhase += abs(c.vx) * 0.55f
     }
 
     private object ColorPaletteHelper {

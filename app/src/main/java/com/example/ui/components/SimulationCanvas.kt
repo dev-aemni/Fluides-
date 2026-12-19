@@ -90,12 +90,18 @@ fun SimulationCanvas(
     onStrokeEnd: () -> Unit = {},
     gridWidth: Int = FluidEngine.GRID_WIDTH,
     gridHeight: Int = FluidEngine.GRID_HEIGHT,
-    glBridge: SimulationGlBridge? = null
+    glBridge: SimulationGlBridge? = null,
+    onDynamiteDown: ((Float, Float) -> Boolean)? = null,
+    onDynamiteMove: ((Float, Float) -> Unit)? = null,
+    onDynamiteUp: ((Float, Float, Boolean) -> Unit)? = null
 ) {
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnStrokeEnd by rememberUpdatedState(onStrokeEnd)
     val currentToolMode by rememberUpdatedState(toolMode)
     val currentSelectedMaterialId by rememberUpdatedState(selectedMaterialId)
+    val currentOnDynamiteDown by rememberUpdatedState(onDynamiteDown)
+    val currentOnDynamiteMove by rememberUpdatedState(onDynamiteMove)
+    val currentOnDynamiteUp by rememberUpdatedState(onDynamiteUp)
     val fallbackImageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
     var pointerCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
@@ -122,21 +128,30 @@ fun SimulationCanvas(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
-                        fun toGrid(pos: Offset): Pair<Int, Int> {
-                            val gx = ((pos.x / size.width) * gridWidth)
-                                .roundToInt()
-                                .coerceIn(0, gridWidth - 1)
-                            val gy = ((pos.y / size.height) * gridHeight)
-                                .roundToInt()
-                                .coerceIn(0, gridHeight - 1)
+                        fun toGridF(pos: Offset): Pair<Float, Float> {
+                            val gx = ((pos.x / size.width) * gridWidth).coerceIn(0f, (gridWidth - 1).toFloat())
+                            val gy = ((pos.y / size.height) * gridHeight).coerceIn(0f, (gridHeight - 1).toFloat())
                             return gx to gy
                         }
+                        fun toGrid(pos: Offset): Pair<Int, Int> {
+                            val (fx, fy) = toGridF(pos)
+                            return fx.roundToInt().coerceIn(0, gridWidth - 1) to fy.roundToInt().coerceIn(0, gridHeight - 1)
+                        }
 
-                        val isMixerAimMode = currentToolMode == ToolMode.PEN &&
+                        val startF = toGridF(down.position)
+                        var prevF = startF
+                        var lastMoveTime = down.uptimeMillis
+                        var velX = 0f
+                        var velY = 0f
+                        var movedDist = 0f
+
+                        val holdingDynamite = currentOnDynamiteDown?.invoke(startF.first, startF.second) == true
+                        val isMixerAimMode = !holdingDynamite &&
+                            currentToolMode == ToolMode.PEN &&
                             currentSelectedMaterialId == MaterialType.MIXER.id
                         var prev = toGrid(down.position)
                         pointerCell = prev
-                        if (!isMixerAimMode) {
+                        if (!holdingDynamite && !isMixerAimMode) {
                             currentOnStroke(prev.first, prev.second, prev.first, prev.second, true)
                         }
 
@@ -146,24 +161,45 @@ fun SimulationCanvas(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
                                     change.consume()
-                                    if (isMixerAimMode) {
+                                    if (holdingDynamite) {
+                                        val isTap = movedDist < 2.2f
+                                        currentOnDynamiteUp?.invoke(velX, velY, isTap)
+                                    } else if (isMixerAimMode) {
                                         currentOnStroke(prev.first, prev.second, prev.first, prev.second, true)
                                     }
                                     break
                                 }
                                 change.consume()
-                                val next = toGrid(change.position)
-                                if (next != prev) {
-                                    pointerCell = next
-                                    if (!isMixerAimMode) {
-                                        currentOnStroke(prev.first, prev.second, next.first, next.second, false)
+                                val nextF = toGridF(change.position)
+                                val dxF = nextF.first - prevF.first
+                                val dyF = nextF.second - prevF.second
+                                movedDist += kotlin.math.hypot(dxF, dyF)
+                                val dtMs = (change.uptimeMillis - lastMoveTime).coerceAtLeast(1L)
+                                if (holdingDynamite) {
+                                    val instVx = (dxF / dtMs.toFloat()) * 34f
+                                    val instVy = (dyF / dtMs.toFloat()) * 34f
+                                    velX = velX * 0.45f + instVx * 0.55f
+                                    velY = velY * 0.45f + instVy * 0.55f
+                                    currentOnDynamiteMove?.invoke(nextF.first, nextF.second)
+                                    pointerCell = nextF.first.roundToInt() to nextF.second.roundToInt()
+                                    prevF = nextF
+                                    lastMoveTime = change.uptimeMillis
+                                } else {
+                                    val next = toGrid(change.position)
+                                    if (next != prev) {
+                                        pointerCell = next
+                                        if (!isMixerAimMode) {
+                                            currentOnStroke(prev.first, prev.second, next.first, next.second, false)
+                                        }
+                                        prev = next
                                     }
-                                    prev = next
                                 }
                             }
                         } finally {
                             pointerCell = null
-                            currentOnStrokeEnd()
+                            if (!holdingDynamite) {
+                                currentOnStrokeEnd()
+                            }
                         }
                     }
                 }

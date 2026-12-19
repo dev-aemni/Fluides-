@@ -151,7 +151,14 @@ data class FluidesUiState(
     val alkaliVaporSensitivityEnabled: Boolean = BlockConfigRegistry.alkaliVaporSensitivityEnabled,
     val canvasSizeScale: Int = BlockConfigRegistry.canvasSizeScale,
     val canvasGridWidth: Int = BlockConfigRegistry.canvasWidth(),
-    val canvasGridHeight: Int = BlockConfigRegistry.canvasHeight()
+    val canvasGridHeight: Int = BlockConfigRegistry.canvasHeight(),
+    val showBatteryConfigDialog: Boolean = false,
+    val showCustomDynamiteSheet: Boolean = false,
+    val batteryVoltage: Float = BlockConfigRegistry.batteryVoltage,
+    val batteryAmps: Float = BlockConfigRegistry.batteryAmps,
+    val batteryPolarityNormal: Boolean = BlockConfigRegistry.batteryPolarityNormal,
+    val dynamiteSpecs: List<com.example.simulation.DynamiteSpec> = com.example.simulation.DynamicEntityRegistry.allSpecs(),
+    val activeDynamiteSpecId: String = com.example.simulation.DynamicEntityRegistry.activeSpecId
 )
 
 class FluidesViewModel(
@@ -169,6 +176,7 @@ class FluidesViewModel(
         CustomFuelRegistry.loadFromPrefs(application)
         BlockConfigRegistry.loadFromPrefs(application)
         PowderRecipeRegistry.loadFromPrefs(application)
+        com.example.simulation.DynamicEntityRegistry.loadFromPrefs(application)
         BlockConfigRegistry.canvasScaleSpec()
     }
 
@@ -595,15 +603,19 @@ class FluidesViewModel(
                                         if (s.isNewStroke) {
                                             suppressActiveStrokeDrag = false
                                         }
+                                        val isCreatureOrBombTool = s.materialId == MaterialType.MIXER.id ||
+                                            s.materialId == MaterialType.DYNAMITE.id ||
+                                            s.materialId == MaterialType.T_REX.id ||
+                                            s.materialId == MaterialType.CHICKEN.id
                                         val toggledSwitch = !isErase &&
                                             s.isNewStroke &&
-                                            s.materialId != MaterialType.MIXER.id &&
+                                            !isCreatureOrBombTool &&
                                             engine.sampleAt(s.fromX, s.fromY)?.materialId == MaterialType.SWITCH.id &&
                                             engine.toggleSwitchAt(s.fromX, s.fromY) != null
                                         if (toggledSwitch) {
                                             suppressActiveStrokeDrag = true
                                             didPaintAny = true
-                                        } else if (!(!isErase && !s.isNewStroke && (s.materialId == MaterialType.MIXER.id || suppressActiveStrokeDrag))) {
+                                        } else if (!(!isErase && !s.isNewStroke && (isCreatureOrBombTool || suppressActiveStrokeDrag))) {
                                             val added = engine.paintLine(
                                                 x0 = s.fromX,
                                                 y0 = s.fromY,
@@ -873,16 +885,20 @@ class FluidesViewModel(
                 var addedPx = 0
                 var skippedDragStamp = false
                 synchronized(engineLock) {
+                    val isCreatureOrBombTool = activeMatId == MaterialType.MIXER.id ||
+                        activeMatId == MaterialType.DYNAMITE.id ||
+                        activeMatId == MaterialType.T_REX.id ||
+                        activeMatId == MaterialType.CHICKEN.id
                     toggledSwitch = !isErase &&
                         isNewStroke &&
-                        activeMatId != MaterialType.MIXER.id &&
+                        !isCreatureOrBombTool &&
                         engine.sampleAt(fromX, fromY)?.materialId == MaterialType.SWITCH.id &&
                         engine.toggleSwitchAt(fromX, fromY) != null
                     if (toggledSwitch) {
                         suppressActiveStrokeDrag = true
                         engine.renderPixels()
                         publishEnginePixelsLocked()
-                    } else if (!isErase && !isNewStroke && (activeMatId == MaterialType.MIXER.id || suppressActiveStrokeDrag)) {
+                    } else if (!isErase && !isNewStroke && (isCreatureOrBombTool || suppressActiveStrokeDrag)) {
                         skippedDragStamp = true
                     } else {
                         addedPx = engine.paintLine(
@@ -1126,6 +1142,169 @@ class FluidesViewModel(
                 }
             )
         }
+    }
+
+    fun setBatteryConfigDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showBatteryConfigDialog = visible) }
+    }
+
+    fun updateBatteryConfig(voltage: Float, amps: Float, polarityNormal: Boolean) {
+        BlockConfigRegistry.updateBatteryConfig(getApplication(), voltage, amps, polarityNormal)
+        _uiState.update {
+            it.copy(
+                batteryVoltage = BlockConfigRegistry.batteryVoltage,
+                batteryAmps = BlockConfigRegistry.batteryAmps,
+                batteryPolarityNormal = BlockConfigRegistry.batteryPolarityNormal,
+                blockConfigsVersion = it.blockConfigsVersion + 1,
+                statusBanner = String.format(
+                    java.util.Locale.US,
+                    "Battery set: %.1fV • %.1fA (%s)",
+                    BlockConfigRegistry.batteryVoltage,
+                    BlockConfigRegistry.batteryAmps,
+                    if (BlockConfigRegistry.batteryPolarityNormal) "+ / −" else "− / +"
+                )
+            )
+        }
+    }
+
+    fun stampBatteryPackAtCenter() {
+        synchronized(engineLock) {
+            engine.paintBatteryPack(engine.width / 2, engine.height / 2)
+            engine.renderPixels()
+            publishEnginePixelsLocked()
+        }
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+        _uiState.update {
+            it.copy(
+                showBatteryConfigDialog = false,
+                hasUnsavedChanges = true,
+                statusBanner = "Battery pack stamped — connect wires to + and − poles"
+            )
+        }
+    }
+
+    fun setCustomDynamiteSheetVisible(visible: Boolean) {
+        _uiState.update {
+            it.copy(
+                showCustomDynamiteSheet = visible,
+                dynamiteSpecs = com.example.simulation.DynamicEntityRegistry.allSpecs(),
+                activeDynamiteSpecId = com.example.simulation.DynamicEntityRegistry.activeSpecId
+            )
+        }
+    }
+
+    fun selectDynamiteSpec(specId: String) {
+        com.example.simulation.DynamicEntityRegistry.selectSpec(specId)
+        _uiState.update {
+            it.copy(
+                activeDynamiteSpecId = com.example.simulation.DynamicEntityRegistry.activeSpecId,
+                selectedMaterial = MaterialType.DYNAMITE,
+                selectedMaterialId = MaterialType.DYNAMITE.id,
+                toolMode = ToolMode.PEN
+            )
+        }
+    }
+
+    fun saveCustomDynamiteSpec(spec: com.example.simulation.DynamiteSpec) {
+        val saved = com.example.simulation.DynamicEntityRegistry.saveCustomSpec(getApplication(), spec)
+        synchronized(engineLock) {
+            engine.spawnDynamite((engine.width / 2).toFloat(), (engine.height / 3).toFloat(), spec = saved, hold = false)
+            engine.renderPixels()
+            publishEnginePixelsLocked()
+        }
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+        _uiState.update {
+            it.copy(
+                dynamiteSpecs = com.example.simulation.DynamicEntityRegistry.allSpecs(),
+                activeDynamiteSpecId = saved.id,
+                selectedMaterial = MaterialType.DYNAMITE,
+                selectedMaterialId = MaterialType.DYNAMITE.id,
+                toolMode = ToolMode.PEN,
+                showCustomDynamiteSheet = false,
+                statusBanner = "Saved & spawned ${saved.name}"
+            )
+        }
+    }
+
+    fun deleteCustomDynamiteSpec(specId: String) {
+        com.example.simulation.DynamicEntityRegistry.deleteCustomSpec(getApplication(), specId)
+        _uiState.update {
+            it.copy(
+                dynamiteSpecs = com.example.simulation.DynamicEntityRegistry.allSpecs(),
+                activeDynamiteSpecId = com.example.simulation.DynamicEntityRegistry.activeSpecId
+            )
+        }
+    }
+
+    fun spawnActiveDynamiteInHand() {
+        val spec = com.example.simulation.DynamicEntityRegistry.activeSpec()
+        synchronized(engineLock) {
+            engine.spawnDynamite((engine.width / 2).toFloat(), (engine.height / 3).toFloat(), spec = spec, hold = false)
+            engine.renderPixels()
+            publishEnginePixelsLocked()
+        }
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+        _uiState.update {
+            it.copy(
+                selectedMaterial = MaterialType.DYNAMITE,
+                selectedMaterialId = MaterialType.DYNAMITE.id,
+                toolMode = ToolMode.PEN,
+                showCustomDynamiteSheet = false,
+                statusBanner = "Drag ${spec.name} to move, tap to light, flick to throw"
+            )
+        }
+    }
+
+    private var activeHeldDynamiteUid: Int? = null
+
+    fun tryGrabOrSpawnDynamite(gx: Float, gy: Float): Boolean {
+        val state = _uiState.value
+        if (state.toolMode == ToolMode.ERASER || state.toolMode == ToolMode.PROBE || state.toolMode == ToolMode.TAP) {
+            return false
+        }
+        synchronized(engineLock) {
+            val grabbed = engine.grabDynamiteAt(gx, gy, maxRadius = 7.0f)
+            if (grabbed != null) {
+                activeHeldDynamiteUid = grabbed
+                engine.renderPixels()
+                publishEnginePixelsLocked()
+                if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+                return true
+            }
+            if (state.selectedMaterialId == MaterialType.DYNAMITE.id) {
+                val created = engine.spawnDynamite(gx, gy, hold = true)
+                activeHeldDynamiteUid = created.uid
+                engine.renderPixels()
+                publishEnginePixelsLocked()
+                if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+                return true
+            }
+        }
+        return false
+    }
+
+    fun moveHeldDynamite(gx: Float, gy: Float) {
+        val uid = activeHeldDynamiteUid ?: return
+        synchronized(engineLock) {
+            engine.moveHeldDynamite(uid, gx, gy)
+            engine.renderPixels()
+            publishEnginePixelsLocked()
+        }
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
+    }
+
+    fun releaseHeldDynamite(throwVx: Float, throwVy: Float, wasTap: Boolean) {
+        val uid = activeHeldDynamiteUid ?: return
+        activeHeldDynamiteUid = null
+        synchronized(engineLock) {
+            if (wasTap) {
+                engine.lightDynamiteById(uid)
+            }
+            engine.releaseHeldDynamite(uid, throwVx, throwVy)
+            engine.renderPixels()
+            publishEnginePixelsLocked()
+        }
+        if (!glBridge.isAttached) renderFrameTick.longValue = renderFrameTick.longValue + 1L
     }
 
     fun setCanvasSizeScale(scale: Int) {

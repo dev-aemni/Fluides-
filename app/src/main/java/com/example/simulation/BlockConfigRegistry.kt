@@ -23,6 +23,9 @@ object BlockConfigRegistry {
     private const val KEY_EXPLODER_SENSITIVITY = "exploder_sensitivity"
     private const val KEY_ALKALI_VAPOR_SENSITIVITY = "alkali_vapor_sensitivity"
     private const val KEY_CANVAS_SIZE_SCALE = "canvas_size_scale"
+    private const val KEY_BATTERY_VOLTAGE = "battery_voltage"
+    private const val KEY_BATTERY_AMPS = "battery_amps"
+    private const val KEY_BATTERY_POLARITY_NORMAL = "battery_polarity_normal"
 
     const val DEFAULT_CONCRETE_BASE: Int = 0xFF6B7280.toInt()
     const val DEFAULT_CONCRETE_ACCENT: Int = 0xFF9CA3AF.toInt()
@@ -30,6 +33,14 @@ object BlockConfigRegistry {
     const val DEFAULT_EXPLODER_SENSITIVITY: Int = 6
     const val DEFAULT_ALKALI_VAPOR_SENSITIVITY: Boolean = true
     const val DEFAULT_CANVAS_SIZE_SCALE: Int = CanvasSizeScale.DEFAULT_SCALE
+    const val DEFAULT_BATTERY_VOLTAGE: Float = 12f
+    const val DEFAULT_BATTERY_AMPS: Float = 8f
+    const val DEFAULT_BATTERY_POLARITY_NORMAL: Boolean = true
+
+    const val MIN_BATTERY_VOLTAGE: Float = 1.5f
+    const val MAX_BATTERY_VOLTAGE: Float = 240f
+    const val MIN_BATTERY_AMPS: Float = 0.5f
+    const val MAX_BATTERY_AMPS: Float = 100f
 
     val concreteSwatches: List<ConcreteColorSwatch> = listOf(
         ConcreteColorSwatch("Default Gray", DEFAULT_CONCRETE_BASE, DEFAULT_CONCRETE_ACCENT),
@@ -69,6 +80,18 @@ object BlockConfigRegistry {
         private set
 
     @Volatile
+    var batteryVoltage: Float = DEFAULT_BATTERY_VOLTAGE
+        private set
+
+    @Volatile
+    var batteryAmps: Float = DEFAULT_BATTERY_AMPS
+        private set
+
+    @Volatile
+    var batteryPolarityNormal: Boolean = DEFAULT_BATTERY_POLARITY_NORMAL
+        private set
+
+    @Volatile
     var configVersion: Int = 0
         private set
 
@@ -77,6 +100,8 @@ object BlockConfigRegistry {
     fun canvasWidth(): Int = canvasScaleSpec().width
 
     fun canvasHeight(): Int = canvasScaleSpec().height
+
+    fun batteryWatts(): Float = batteryVoltage * batteryAmps
 
     fun deriveAccentColor(baseArgb: Int): Int {
         val r = ((baseArgb shr 16) and 0xFF)
@@ -137,6 +162,26 @@ object BlockConfigRegistry {
             ?.apply()
     }
 
+    fun updateBatteryConfig(
+        context: Context?,
+        voltage: Float,
+        amps: Float,
+        polarityNormal: Boolean
+    ) {
+        val v = voltage.coerceIn(MIN_BATTERY_VOLTAGE, MAX_BATTERY_VOLTAGE)
+        val a = amps.coerceIn(MIN_BATTERY_AMPS, MAX_BATTERY_AMPS)
+        batteryVoltage = v
+        batteryAmps = a
+        batteryPolarityNormal = polarityNormal
+        configVersion++
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putFloat(KEY_BATTERY_VOLTAGE, v)
+            ?.putFloat(KEY_BATTERY_AMPS, a)
+            ?.putBoolean(KEY_BATTERY_POLARITY_NORMAL, polarityNormal)
+            ?.apply()
+    }
+
     fun toJsonObject(): org.json.JSONObject = org.json.JSONObject().apply {
         put("concreteBaseColor", concreteBaseColor)
         put("concreteAccentColor", concreteAccentColor)
@@ -144,6 +189,9 @@ object BlockConfigRegistry {
         put("exploderSensitivity", exploderSensitivity)
         put("alkaliVaporSensitivityEnabled", alkaliVaporSensitivityEnabled)
         put("canvasSizeScale", canvasSizeScale)
+        put("batteryVoltage", batteryVoltage.toDouble())
+        put("batteryAmps", batteryAmps.toDouble())
+        put("batteryPolarityNormal", batteryPolarityNormal)
     }
 
     fun restoreFromJsonObject(context: Context?, obj: org.json.JSONObject) {
@@ -153,10 +201,14 @@ object BlockConfigRegistry {
         val sensitivity = obj.optInt("exploderSensitivity", DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
         val vaporSens = obj.optBoolean("alkaliVaporSensitivityEnabled", DEFAULT_ALKALI_VAPOR_SENSITIVITY)
         val scale = CanvasSizeScale.clampScale(obj.optInt("canvasSizeScale", DEFAULT_CANVAS_SIZE_SCALE))
+        val v = obj.optDouble("batteryVoltage", DEFAULT_BATTERY_VOLTAGE.toDouble()).toFloat()
+        val a = obj.optDouble("batteryAmps", DEFAULT_BATTERY_AMPS.toDouble()).toFloat()
+        val pol = obj.optBoolean("batteryPolarityNormal", DEFAULT_BATTERY_POLARITY_NORMAL)
         updateConcreteColor(context, base, accent)
         updateExploderConfig(context, power, sensitivity)
         updateAlkaliVaporSensitivity(context, vaporSens)
         updateCanvasSizeScale(context, scale)
+        updateBatteryConfig(context, v, a, pol)
     }
 
     fun loadFromPrefs(context: Context) {
@@ -168,6 +220,11 @@ object BlockConfigRegistry {
             exploderSensitivity = prefs.getInt(KEY_EXPLODER_SENSITIVITY, DEFAULT_EXPLODER_SENSITIVITY).coerceIn(1, 10)
             alkaliVaporSensitivityEnabled = prefs.getBoolean(KEY_ALKALI_VAPOR_SENSITIVITY, DEFAULT_ALKALI_VAPOR_SENSITIVITY)
             canvasSizeScale = CanvasSizeScale.clampScale(prefs.getInt(KEY_CANVAS_SIZE_SCALE, DEFAULT_CANVAS_SIZE_SCALE))
+            batteryVoltage = prefs.getFloat(KEY_BATTERY_VOLTAGE, DEFAULT_BATTERY_VOLTAGE)
+                .coerceIn(MIN_BATTERY_VOLTAGE, MAX_BATTERY_VOLTAGE)
+            batteryAmps = prefs.getFloat(KEY_BATTERY_AMPS, DEFAULT_BATTERY_AMPS)
+                .coerceIn(MIN_BATTERY_AMPS, MAX_BATTERY_AMPS)
+            batteryPolarityNormal = prefs.getBoolean(KEY_BATTERY_POLARITY_NORMAL, DEFAULT_BATTERY_POLARITY_NORMAL)
             configVersion++
         } catch (_: Exception) {
             // Keep defaults

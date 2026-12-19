@@ -44,7 +44,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 fun isMachineMaterialId(materialId: Byte): Boolean =
-    MaterialCatalog.category(materialId) == MaterialCategory.MACHINES
+    MaterialCatalog.category(materialId) == MaterialCategory.MACHINES ||
+        materialId == MaterialType.DYNAMITE.id
 
 @Composable
 fun MachineIconBadge(
@@ -91,35 +92,91 @@ fun MachineIconBadge(
                     drawCircle(Color.White, radius = w * 0.13f, center = Offset(cx, cy))
                 }
                 MaterialType.WIRE.id -> {
-                    drawLine(Color(0xFFD97706), Offset(w * 0.12f, h * 0.78f), Offset(w * 0.50f, h * 0.50f), stroke * 1.15f, StrokeCap.Round)
-                    drawLine(Color(0xFFD97706), Offset(w * 0.50f, h * 0.50f), Offset(w * 0.88f, h * 0.22f), stroke * 1.15f, StrokeCap.Round)
-                    drawCircle(Color(0xFF38BDF8), radius = w * 0.15f, center = Offset(cx, cy))
+                    drawLine(Color(0xFFD97706), Offset(w * 0.12f, h * 0.78f), Offset(w * 0.88f, h * 0.22f), stroke * 1.2f, StrokeCap.Round)
+                    drawCircle(Color(0xFF38BDF8), radius = w * 0.13f, center = Offset(cx, cy))
                 }
                 MaterialType.BATTERY.id -> {
                     drawRoundRect(
-                        color = baseColor.copy(alpha = 0.35f),
-                        topLeft = Offset(w * 0.22f, h * 0.22f),
-                        size = Size(w * 0.56f, h * 0.68f),
+                        color = baseColor.copy(alpha = 0.28f),
+                        topLeft = Offset(w * 0.20f, h * 0.24f),
+                        size = Size(w * 0.60f, h * 0.62f),
                         cornerRadius = CornerRadius(w * 0.10f)
                     )
                     drawRoundRect(
                         color = Color(0xFF34D399),
-                        topLeft = Offset(w * 0.22f, h * 0.22f),
-                        size = Size(w * 0.56f, h * 0.68f),
+                        topLeft = Offset(w * 0.20f, h * 0.24f),
+                        size = Size(w * 0.60f, h * 0.62f),
                         cornerRadius = CornerRadius(w * 0.10f),
                         style = Stroke(width = stroke)
                     )
-                    drawRect(Color(0xFFFACC15), topLeft = Offset(w * 0.38f, h * 0.08f), size = Size(w * 0.24f, h * 0.14f))
-                    val bolt = Path().apply {
-                        moveTo(w * 0.55f, h * 0.32f)
-                        lineTo(w * 0.38f, h * 0.56f)
-                        lineTo(w * 0.52f, h * 0.56f)
-                        lineTo(w * 0.45f, h * 0.78f)
-                        lineTo(w * 0.64f, h * 0.50f)
-                        lineTo(w * 0.50f, h * 0.50f)
+                    drawRect(Color(0xFFDC2626), topLeft = Offset(w * 0.28f, h * 0.10f), size = Size(w * 0.16f, h * 0.14f))
+                    drawRect(Color(0xFF2563EB), topLeft = Offset(w * 0.56f, h * 0.10f), size = Size(w * 0.16f, h * 0.14f))
+                    drawLine(Color(0xFFFCA5A5), Offset(w * 0.36f, h * 0.44f), Offset(w * 0.36f, h * 0.66f), stroke * 0.9f, StrokeCap.Round)
+                    drawLine(Color(0xFFFCA5A5), Offset(w * 0.26f, h * 0.55f), Offset(w * 0.46f, h * 0.55f), stroke * 0.9f, StrokeCap.Round)
+                    drawLine(Color(0xFF93C5FD), Offset(w * 0.54f, h * 0.55f), Offset(w * 0.72f, h * 0.55f), stroke * 0.9f, StrokeCap.Round)
+                }
+                MaterialType.BATTERY_POS.id -> {
+                    drawRoundRect(
+                        color = Color(0xFFDC2626),
+                        topLeft = Offset(w * 0.14f, h * 0.14f),
+                        size = Size(w * 0.72f, h * 0.72f),
+                        cornerRadius = CornerRadius(w * 0.18f)
+                    )
+                    drawLine(Color.White, Offset(cx, h * 0.28f), Offset(cx, h * 0.72f), stroke * 1.25f, StrokeCap.Round)
+                    drawLine(Color.White, Offset(w * 0.28f, cy), Offset(w * 0.72f, cy), stroke * 1.25f, StrokeCap.Round)
+                }
+                MaterialType.BATTERY_NEG.id -> {
+                    drawRoundRect(
+                        color = Color(0xFF2563EB),
+                        topLeft = Offset(w * 0.14f, h * 0.14f),
+                        size = Size(w * 0.72f, h * 0.72f),
+                        cornerRadius = CornerRadius(w * 0.18f)
+                    )
+                    drawLine(Color.White, Offset(w * 0.28f, cy), Offset(w * 0.72f, cy), stroke * 1.25f, StrokeCap.Round)
+                }
+                MaterialType.DYNAMITE.id -> {
+                    drawRoundRect(
+                        color = Color(0xFFEF4444),
+                        topLeft = Offset(w * 0.24f, h * 0.28f),
+                        size = Size(w * 0.52f, h * 0.58f),
+                        cornerRadius = CornerRadius(w * 0.10f)
+                    )
+                    drawRect(Color(0xFF1E293B), topLeft = Offset(w * 0.24f, h * 0.42f), size = Size(w * 0.52f, h * 0.10f))
+                    drawRect(Color(0xFF1E293B), topLeft = Offset(w * 0.24f, h * 0.64f), size = Size(w * 0.52f, h * 0.10f))
+                    drawLine(Color(0xFFD6D3D1), Offset(cx, h * 0.28f), Offset(w * 0.66f, h * 0.14f), stroke * 0.9f, StrokeCap.Round)
+                    drawCircle(Color(0xFFFDE047), radius = w * 0.12f, center = Offset(w * 0.70f, h * 0.14f))
+                }
+                MaterialType.T_REX.id -> {
+                    val jaw = Path().apply {
+                        moveTo(w * 0.16f, h * 0.72f)
+                        lineTo(w * 0.34f, h * 0.54f)
+                        lineTo(w * 0.34f, h * 0.24f)
+                        lineTo(w * 0.84f, h * 0.24f)
+                        lineTo(w * 0.84f, h * 0.44f)
+                        lineTo(w * 0.56f, h * 0.44f)
+                        lineTo(w * 0.56f, h * 0.56f)
+                        lineTo(w * 0.80f, h * 0.56f)
+                        lineTo(w * 0.80f, h * 0.66f)
+                        lineTo(w * 0.48f, h * 0.66f)
+                        lineTo(w * 0.42f, h * 0.84f)
+                        lineTo(w * 0.26f, h * 0.84f)
                         close()
                     }
-                    drawPath(bolt, Color(0xFFFACC15))
+                    drawPath(jaw, Color(0xFF4ADE80))
+                    drawCircle(Color(0xFF38BDF8), radius = w * 0.08f, center = Offset(w * 0.54f, h * 0.33f))
+                }
+                MaterialType.CHICKEN.id -> {
+                    drawRoundRect(
+                        color = Color(0xFFF8FAFC),
+                        topLeft = Offset(w * 0.18f, h * 0.40f),
+                        size = Size(w * 0.58f, h * 0.36f),
+                        cornerRadius = CornerRadius(w * 0.16f)
+                    )
+                    drawCircle(Color(0xFFF8FAFC), radius = w * 0.18f, center = Offset(w * 0.64f, h * 0.34f))
+                    drawCircle(Color(0xFFEF4444), radius = w * 0.08f, center = Offset(w * 0.60f, h * 0.16f))
+                    drawLine(Color(0xFFF59E0B), Offset(w * 0.80f, h * 0.34f), Offset(w * 0.94f, h * 0.38f), stroke, StrokeCap.Round)
+                    drawLine(Color(0xFFF59E0B), Offset(w * 0.38f, h * 0.76f), Offset(w * 0.38f, h * 0.90f), stroke * 0.8f, StrokeCap.Round)
+                    drawLine(Color(0xFFF59E0B), Offset(w * 0.58f, h * 0.76f), Offset(w * 0.58f, h * 0.90f), stroke * 0.8f, StrokeCap.Round)
                 }
                 MaterialType.SWITCH.id -> {
                     drawLine(Color(0xFF94A3B8), Offset(w * 0.12f, h * 0.70f), Offset(w * 0.36f, h * 0.70f), stroke, StrokeCap.Round)
